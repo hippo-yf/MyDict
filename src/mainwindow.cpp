@@ -151,7 +151,7 @@ void syncIconState(QPushButton *button,const QString &state) {
         animation=new QTimer(button);animation->setObjectName("syncAnimation");
         animation->setInterval(30);
         QObject::connect(animation,&QTimer::timeout,button,[button]{
-            const int angle=(button->property("syncAngle").toInt()+9)%360;
+            const int angle=(button->property("syncAngle").toInt()+351)%360;
             button->setProperty("syncAngle",angle);
             QPixmap frame(44,44);frame.setDevicePixelRatio(2);frame.fill(Qt::transparent);
             QPainter painter(&frame);painter.setRenderHint(QPainter::SmoothPixmapTransform);
@@ -306,7 +306,7 @@ void MainWindow::createUi() {
     connect(maximize, &QPushButton::clicked, this, [this] { isMaximized() ? showNormal() : showMaximized(); });
     connect(close, &QPushButton::clicked, this, &QWidget::close);
     connect(about, &QPushButton::clicked, this, [this] {
-        QMessageBox box(QMessageBox::Information, QStringLiteral("关于拾词"), QStringLiteral("拾词 MyDict\n版本 ")+QStringLiteral(MYDICT_VERSION)+QStringLiteral(" · C++ / Qt\n作者 Yance Feng & Codex\n\n中英互译、跨平台共享单词本\nMIT License\nQt 为动态链接库，许可见 QT-NOTICES.md"), QMessageBox::Ok, this);
+        QMessageBox box(QMessageBox::Information, QStringLiteral("关于拾词"), QStringLiteral("拾词 MyDict\n版本 ")+QStringLiteral(MYDICT_VERSION).remove(QStringLiteral("-shared"))+QStringLiteral(" · C++ / Qt\n作者 Yance Feng & Codex\n\n中英互译、跨平台共享单词本\nMIT License\nQt 为动态链接库，许可见 QT-NOTICES.md"), QMessageBox::Ok, this);
         box.setIconPixmap(windowIcon().pixmap(64,64)); box.exec();
     });
     layout->addWidget(titleBar);
@@ -321,7 +321,7 @@ void MainWindow::createUi() {
     input = new QLineEdit; input->setObjectName("queryInput"); input->setPlaceholderText(QStringLiteral("输入中文或英文")); input->setClearButtonEnabled(true); input->setMinimumWidth(120); input->setMinimumHeight(34); input->setEnabled(false); bar->addWidget(input, 1);
     deepSeek = makeButton("deepSeekButton", QStringLiteral("切换查询和显示来源"), "whale"); deepSeek->setEnabled(false); deepSeek->setFixedWidth(34); bar->addWidget(deepSeek);
     query = new QPushButton(QStringLiteral("查询")); query->setObjectName("queryButton"); query->setMinimumWidth(54); query->setFixedHeight(34); query->setEnabled(false); bar->addWidget(query);
-    star = makeButton("favoriteButton", QStringLiteral("收藏或取消收藏当前词"), "star"); star->setEnabled(false); bar->addWidget(star);
+    star = makeButton("favoriteButton", QStringLiteral("收藏或取消收藏当前词"), "star"); star->setIconSize(QSize(16,16)); star->setEnabled(false); bar->addWidget(star);
     copy = makeButton("copyButton", QStringLiteral("复制当前释义"), "copy"); copy->setEnabled(false); bar->addWidget(copy);
     lookupLayout->addLayout(bar);
     browser = new EntryBrowser; browser->setObjectName("entryBrowser"); browser->document()->setDocumentMargin(6); showMessage(QStringLiteral("拾词"), QStringLiteral("输入中文或英文，即可开始查询。")); lookupLayout->addWidget(browser,1);
@@ -438,6 +438,7 @@ void MainWindow::createUi() {
     connect(dailyPage,&DailyPage::lookupRequested,this,[this](QString word){pages->setCurrentIndex(0);{QSignalBlocker block(input);input->setText(word);}lookup(false,false,true);});
     connect(dailyPage,&DailyPage::workStarted,this,[this]{++pendingWrites;});
     connect(dailyPage,&DailyPage::workFinished,this,&MainWindow::writeFinished);
+    connect(dailyPage,&DailyPage::unfavoriteRequested,this,[this](QString word,QString pair){writeFavorite(word,pair,false);});
     connect(dailyPage,&DailyPage::changed,this,[this]{dirty();refreshFavoriteState();});
     notice = new QLabel(root); notice->setObjectName("notice"); notice->setWordWrap(true); notice->setAlignment(Qt::AlignCenter); notice->setAttribute(Qt::WA_TransparentForMouseEvents); notice->hide();
 
@@ -751,10 +752,33 @@ void MainWindow::favoriteCurrent(){
 }
 void MainWindow::writeFavorite(QString word,QString pair,bool saved){
     const auto key=identity(word,pair);if(favoriteWrites.contains(key))return;
+    if(!saved){
+        QMessageBox confirm(QMessageBox::Question,QStringLiteral("取消收藏"),
+            QStringLiteral("确定取消收藏“%1”吗？").arg(word),QMessageBox::NoButton,this);
+        auto *accept=confirm.addButton(QStringLiteral("取消收藏"),QMessageBox::AcceptRole);
+        auto *cancel=confirm.addButton(QStringLiteral("保留收藏"),QMessageBox::RejectRole);
+        accept->setObjectName("confirmUnfavorite");
+        cancel->setObjectName("keepFavorite");
+        confirm.setStyleSheet(QStringLiteral(
+            "QMessageBox{background:#FAF9FD;}"
+            "QMessageBox QLabel{color:#302A40;}"
+            "QMessageBox QPushButton{min-width:88px;padding:8px 14px;border-radius:6px;font-weight:600;}"
+            "QPushButton#confirmUnfavorite{background:#B94359;color:white;border:2px solid #B94359;}"
+            "QPushButton#confirmUnfavorite:hover{background:#A7354A;border-color:#A7354A;}"
+            "QPushButton#confirmUnfavorite:pressed{background:#8E293C;}"
+            "QPushButton#confirmUnfavorite:focus{border-color:#F2B3BF;}"
+            "QPushButton#keepFavorite{background:#EEEAF5;color:#514368;border:2px solid #D8CFE6;}"
+            "QPushButton#keepFavorite:hover{background:#E3DCEE;}"
+            "QPushButton#keepFavorite:pressed{background:#D7CDE5;}"
+            "QPushButton#keepFavorite:default,QPushButton#keepFavorite:focus{border-color:#8A67C1;}"));
+        confirm.setDefaultButton(cancel);confirm.setEscapeButton(cancel);confirm.exec();
+        if(confirm.clickedButton()!=accept){if(pages->currentIndex()==1)refreshBook();return;}
+        if(pendingClose||favoriteWrites.contains(key))return;
+    }
     favoriteWrites.insert(key);if(identity(currentEntry.value("Word").toString(),currentEntry.value("Pair").toString())==key){++favoriteRevision;star->setEnabled(false);}
     auto db=database;++pendingWrites;
     background(this,[db,word,pair,saved]()mutable{db.setFavorite(word,pair,saved);return true;},[this,key,saved](bool){
-        favoriteWrites.remove(key);writeFinished();dirty();
+        favoriteWrites.remove(key);writeFinished();dirty();if(dailyPage)dailyPage->activate();
         if(!currentEntry.isEmpty()&&identity(currentEntry.value("Word").toString(),currentEntry.value("Pair").toString())==key){++favoriteRevision;favorite=saved;star->setIcon(vectorIcon(saved?"star-filled":"star",QColor("#8A67C1")));star->setEnabled(true);}
         if(pages->currentIndex()==1)refreshBook();
     },[this,key](QString e){favoriteWrites.remove(key);writeFinished();if(identity(currentEntry.value("Word").toString(),currentEntry.value("Pair").toString())==key){++favoriteRevision;refreshFavoriteState();}toast(e,true);if(pages->currentIndex()==1)refreshBook();});

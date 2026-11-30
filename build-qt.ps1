@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$QtPrefix = $env:CONDA_PREFIX, [string]$BuildDirectory = 'build/windows', [ValidateSet('Release','Debug')][string]$Configuration = 'Release', [switch]$SkipTests, [switch]$Package)
+param([string]$QtPrefix = $env:CONDA_PREFIX, [string]$BuildDirectory = 'build/windows-root', [ValidateSet('Release','Debug')][string]$Configuration = 'Release', [switch]$SkipTests, [switch]$Package)
 $ErrorActionPreference='Stop'
 $projectRoot=$PSScriptRoot
 if (-not $QtPrefix) {
@@ -29,6 +29,7 @@ try {
         if($LASTEXITCODE){throw '自动测试失败。'}
         Remove-Item Env:QT_QPA_PLATFORM -ErrorAction SilentlyContinue
     }
+    & "$projectRoot/tools/Update-RunDirectory.ps1" -BuildDirectory $buildPath -Configuration $Configuration
     if($Package){& "$projectRoot/tools/Package-Qt.ps1" -QtPrefix $QtPrefix -BuildDirectory $buildPath -Configuration $Configuration}
     Write-Output "Windows x64 编译完成：$buildPath/$Configuration/MyDictQt.exe"
 }finally{$env:PATH=$oldPath;$env:QT_PLUGIN_PATH=$oldPlugins;$env:QT_QPA_PLATFORM=$oldPlatform}

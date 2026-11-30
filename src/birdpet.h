@@ -24,6 +24,8 @@ private:
     bool enabled=true;
     bool pressed=false, dragged=false, ready=false;
     int variant=0, frame=0, step=0;
+    void loadRandomVariant();
+    quint64 loadRevision=0;
     void follow();
     void play(bool clicked);
     void advance();

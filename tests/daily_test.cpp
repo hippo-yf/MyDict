@@ -102,8 +102,12 @@ private slots:
     void cachedPageAndFavorite(){
         QTemporaryDir temp;Database db(temp.filePath("a.sqlite"),"daily");db.initialize();auto settings=offlineSettings();auto article=DailyWord::validate(response(),sources(),{},settings);db.saveDailyArticle(article);
         DailyPage page;page.configure(db,settings);page.resize(480,680);page.show();page.activate();auto *browser=page.findChild<EntryBrowser*>("dailyBrowser");auto *favorite=page.findChild<QPushButton*>("dailyRetry");QTRY_VERIFY(browser->toPlainText().contains("resilience"));QTRY_VERIFY(favorite->isEnabled());
+        QVERIFY(!db.isFavorite("resilience","en|zh-CN"));
+        auto *save=page.findChild<QPushButton*>("dailyFavorite");
+        QVERIFY(save);QTRY_VERIFY(save->isEnabled());
+        QTest::mouseClick(save,Qt::LeftButton);
         QTRY_VERIFY(db.isFavorite("resilience","en|zh-CN"));
-        QVERIFY(!page.findChild<QPushButton*>("dailyFavorite"));
+        QTRY_COMPARE(save->accessibleName(),QStringLiteral("取消收藏"));
         QVERIFY(!page.findChild<QLabel*>("dailyStatus")->isVisible());
         QVERIFY(!browser->toPlainText().contains(QStringLiteral("这里具体是什么意思")));
         QVERIFY(browser->toPlainText().contains(QStringLiteral("词形与派生")));

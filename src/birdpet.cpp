@@ -19,14 +19,19 @@ static QPoint globalMouse(QMouseEvent *e) {
 BirdPet::BirdPet(QWidget *owner):QWidget(owner,Qt::Tool|Qt::FramelessWindowHint|Qt::WindowDoesNotAcceptFocus),host(owner){
     setObjectName("birdPet");setAttribute(Qt::WA_TranslucentBackground);setAttribute(Qt::WA_ShowWithoutActivating);
     setFixedSize(220,230);setCursor(Qt::OpenHandCursor);
-    variant=QRandomGenerator::global()->bounded(5);setProperty("variant",variant);
     offset=QPoint(qMax(0,owner->width()-260),-157);
     host->installEventFilter(this);
     timer.setSingleShot(true);connect(&timer,&QTimer::timeout,this,&BirdPet::advance);
+    loadRandomVariant();
+}
+void BirdPet::loadRandomVariant(){
+    timer.stop();ready=false;hide();sequence.clear();frame=0;step=0;
+    variant=QRandomGenerator::global()->bounded(5);setProperty("variant",variant);
+    const auto revision=++loadRevision;
     auto *watcher=new QFutureWatcher<QVector<QImage>>(this);
-    connect(watcher,&QFutureWatcher<QVector<QImage>>::finished,this,[this,watcher]{
-        frames=watcher->result();watcher->deleteLater();if(frames.size()!=8)return;
-        ready=true;displayFrame();follow();timer.start(3000+QRandomGenerator::global()->bounded(4000));
+    connect(watcher,&QFutureWatcher<QVector<QImage>>::finished,this,[this,watcher,revision]{
+        auto result=watcher->result();watcher->deleteLater();if(revision!=loadRevision)return;frames=std::move(result);if(frames.size()!=8)return;
+        ready=true;displayFrame();follow();if(enabled)timer.start(3000+QRandomGenerator::global()->bounded(4000));
     });
     const int chosen=variant;
     watcher->setFuture(QtConcurrent::run([chosen]{
@@ -46,7 +51,7 @@ BirdPet::BirdPet(QWidget *owner):QWidget(owner,Qt::Tool|Qt::FramelessWindowHint|
         }return result;
     }));
 }
-void BirdPet::setPetVisible(bool visible){enabled=visible;if(!enabled){hide();timer.stop();}else{follow();if(ready)timer.start(3000);}}
+void BirdPet::setPetVisible(bool visible){const bool reopen=visible&&!enabled;enabled=visible;if(reopen){loadRandomVariant();return;}if(!enabled){hide();timer.stop();}else{follow();if(ready)timer.start(3000);}}
 void BirdPet::follow(){
     if(!ready)return;
     if(!enabled||!host->isVisible()||host->isMinimized()){hide();return;}

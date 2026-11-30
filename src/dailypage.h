@@ -17,6 +17,7 @@ public:
     ~DailyPage() override;
 signals:
     void lookupRequested(QString word);
+    void unfavoriteRequested(QString word,QString pair);
     void workStarted();
     void workFinished();
     void changed();
@@ -25,12 +26,12 @@ private:
     QJsonObject settings,article;
     std::shared_ptr<std::atomic_bool> canceled;
     quint64 revision=0;
-    bool busy=false,cacheLoaded=false;
+    bool busy=false,cacheLoaded=false,favorited=false;
     int historyOffset=0;
     QString autoDate;
     EntryBrowser *browser;
     QLabel *status;
-    QPushButton *retry,*todayButton,*older,*newer;
+    QPushButton *favoriteButton,*retry,*todayButton,*older,*newer;
     QComboBox *history;
     void run(std::function<QJsonObject()> job,std::function<void(QJsonObject)> done);
     void load(QString date={},bool generate=false);

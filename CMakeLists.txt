@@ -47,6 +47,16 @@ target_link_libraries(MyDictQt PRIVATE mydict_ui)
 set_target_properties(MyDictQt PROPERTIES MACOSX_BUNDLE_BUNDLE_NAME "拾词 MyDict" MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.hippo-yf.mydict" MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}" MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}")
 add_executable(MyDictTool src/tool.cpp)
 target_link_libraries(MyDictTool PRIVATE mydict_core)
+if(WIN32 AND NOT DEFINED ENV{CI})
+  add_custom_target(UpdateLocalRunDirectory ALL
+    COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File
+      "${CMAKE_CURRENT_SOURCE_DIR}/tools/Update-RunDirectory.ps1"
+      -BuildDirectory "${CMAKE_BINARY_DIR}" -Configuration "$<CONFIG>"
+    DEPENDS MyDictQt MyDictTool
+    COMMENT "Updating bin incrementally"
+    VERBATIM)
+endif()
+
 if(BUILD_TESTING)
   find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Test)
   foreach(test storage services ui sync importer fonts daily birdpet)

@@ -203,3 +203,7 @@ RSS 摘要保留订阅源提供的完整文本；新华社和 China Daily 提取
 Qt 项目现位于仓库根目录，源码为 `src/`，测试为 `tests/`，运行目录为 `build/windows/Release/`。原根目录的旧文件已隔离至未跟踪的 `local-data/retired-root/`，以保留个人设置、词库及凭据，不参与构建发布。
 
 旧 CMake 缓存包含移动前的绝对路径。重新编译请使用新目录：`./build-qt.ps1 -QtPrefix <Conda目录> -BuildDirectory build/windows-root`。现有 Release 程序和数据不变。
+
+### 本机运行目录
+
+固定运行入口为 `bin/MyDictQt.exe`。Windows 本机完整 CMake 构建或 `build-qt.ps1` 构建后，增量部署到 `bin`；也可运行 `tools/Update-RunDirectory.ps1` 手动更新。按文件内容校验，仅复制变化文件，不清空目录、不删除额外文件、不覆盖 settings.json、profiles 和缓存。程序被占用时更新会报错，请关闭后重试。
