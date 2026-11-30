@@ -233,6 +233,22 @@ void AppFonts::apply(const QSet<QString> &requiredFamilies,const QStringList &fo
     auto app=qobject_cast<QGuiApplication*>(QCoreApplication::instance());
     if(!app||QThread::currentThread()!=app->thread())throw std::runtime_error("Application fonts must be updated on the GUI thread.");
     auto &s=state();s.index=discover(fontDirectories);s.available.clear();QSet<QString> available;
+#ifdef Q_OS_WIN
+    // FreeType's Windows system enumeration can associate YaHei weights with
+    // the wrong TTC face. Register the actual family files only when requested.
+    static QSet<QString> registeredSystemFamilies;
+    for(const auto &family:requiredFamilies){
+        const auto key=familyKey(family);
+        if(key!="microsoft yahei"&&key!="microsoft yahei ui")continue;
+        bool local=false;
+        for(const auto &font:s.index)for(const auto &face:font.faces)if(face.aliases.contains(key))local=true;
+        if(local||registeredSystemFamilies.contains(key))continue;
+        const auto directory=QDir(qEnvironmentVariable("WINDIR","C:/Windows")).filePath("Fonts");
+        for(const auto &name:QStringList{"msyh.ttc","msyhbd.ttc","msyhl.ttc"})
+            QFontDatabase::addApplicationFont(QDir(directory).filePath(name));
+        registeredSystemFamilies.insert("microsoft yahei");registeredSystemFamilies.insert("microsoft yahei ui");
+    }
+#endif
     QHash<QString,Font> indexed;
     for(const auto &font:s.index){indexed.insert(font.key,font);for(const auto &face:font.faces)for(const auto &name:face.names){
         const auto key=familyKey(name.text);if(!available.contains(key)){available.insert(key);s.available.append(name.text);}}}

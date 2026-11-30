@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFontInfo>
+#include <QLabel>
 #include <QFontDatabase>
 #include <QGlyphRun>
 #include <QImage>
@@ -156,6 +157,19 @@ class NativeFontsTest : public QObject {
         painter.end();return image.save(QDir(output).filePath("glyph-sheet.png"));
     }
 private slots:
+    void inspectPartLabelFont() {
+        AppFonts::apply({"Microsoft YaHei"},{});
+        qInfo()<<"Available styles"<<QFontDatabase::styles("Microsoft YaHei");
+        for(const auto &css:QStringList{"font-family:'Microsoft YaHei';font-size:16.2px;font-weight:900;", "font-family:'Microsoft YaHei';font-size:16px;font-weight:900;", "font-family:'Microsoft YaHei';font-size:16px;font-weight:bold;"}){
+            QLabel label("noun verb adjective");label.setStyleSheet("QLabel{"+css+"}");label.ensurePolished();
+            QFontInfo info(label.font());auto raw=QRawFont::fromFont(label.font());
+            QCOMPARE(raw.styleName(),QString("Bold"));
+            const auto os2=raw.fontTable("OS/2");QVERIFY(os2.size()>5);
+            const int actualWeight=(quint8(os2[4])<<8)|quint8(os2[5]);QVERIFY(actualWeight>=700);
+            qInfo()<<css<<"requested"<<label.font()<<"matched"<<info.family()<<info.styleName()<<info.weight()<<info.pixelSize()<<"raw"<<raw.familyName()<<raw.styleName()<<raw.weight();
+        }
+    }
+
     void windowEdgesAndDeferredStartup() {try {
         QTemporaryDir temp;Settings config(temp.path());config.load();config.data.insert("username","window-edge-fixture");
         auto sync=config.data.value("CacheSync").toObject();sync.insert("Enabled",false);config.data.insert("CacheSync",sync);config.save();

@@ -45,6 +45,8 @@
     "02_单词本": {
       "number.book.word_size": "12.600",
       "number.book.word_size_说明": "单词本词头字号。",
+      "number.book.word_weight": "400",
+      "number.book.word_weight_说明": "单词本英文单词字重：400 为 Regular，600 为 DemiBold，700 为 Bold；范围 100–900。",
       "number.book.translation_size": "10.800",
       "number.book.translation_size_说明": "单词本中文翻译字号。",
       "thickness.book.row_padding": "8,2",
