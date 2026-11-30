@@ -20,6 +20,7 @@
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QClipboard>
+#include <QRegularExpression>
 #include <QScrollBar>
 #include <QScrollArea>
 #include <QComboBox>
@@ -127,6 +128,7 @@ QIcon vectorIcon(const QString &name, const QColor &color, int size = 24) {
     else if (name == "sync") { p.drawArc(QRectF(4,4,16,16),30*16,140*16); p.drawPolyline(QPolygonF({QPointF(3,4),QPointF(4,10),QPointF(9,7)})); p.drawArc(QRectF(4,4,16,16),210*16,140*16); p.drawPolyline(QPolygonF({QPointF(21,20),QPointF(20,14),QPointF(15,17)})); }
     else if (name == "close") { p.drawLine(6, 6, 18, 18); p.drawLine(18, 6, 6, 18); }
     else if (name == "minimize") p.drawLine(5, 16, 19, 16);
+    else if (name == "pin") { p.drawPolyline(QPolygonF({QPointF(8,3),QPointF(16,3),QPointF(15,10),QPointF(19,14),QPointF(5,14),QPointF(9,10),QPointF(8,3)}));p.drawLine(12,14,12,21); }
     else if (name == "maximize") p.drawRect(QRectF(5, 5, 14, 14));
     else if (name == "copy") { p.drawRoundedRect(QRectF(8, 8, 12, 13), 1, 1); p.drawPolyline(QPolygonF({QPointF(16,4),QPointF(4,4),QPointF(4,17)})); }
     else if (name == "about") { p.drawEllipse(QRectF(3, 3, 18, 18)); p.drawLine(12, 11, 12, 17); p.drawPoint(12, 7); }
@@ -204,6 +206,25 @@ MainWindow::MainWindow(QString dataDirectory, QWidget *parent)
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
     updateFonts(false);
     createUi(); applySettings(true);
+    auto *clipboardDelay=new QTimer(this);clipboardDelay->setSingleShot(true);clipboardDelay->setInterval(250);
+    connect(QApplication::clipboard(),&QClipboard::dataChanged,this,[this,clipboardDelay]{
+        clipboardDelay->stop();
+        if(initialized&&!pendingClose&&settings.data.value("ClipboardLookup").toObject().value("Enabled").toBool(false))clipboardDelay->start();
+    });
+    connect(clipboardDelay,&QTimer::timeout,this,[this]{
+        const auto config=settings.data.value("ClipboardLookup").toObject();
+        if(!initialized||pendingClose||!config.value("Enabled").toBool(false))return;
+        const auto text=QApplication::clipboard()->text().trimmed();
+        if(text.isEmpty()||text.toUtf8().size()>500||text==browser->toPlainText().remove(QChar::ObjectReplacementCharacter).trimmed())return;
+        bool matched=false;
+        for(const auto value:config.value("Patterns").toArray()){
+            const auto pattern=value.toString();if(pattern.isEmpty())continue;
+            const QRegularExpression regex(QRegularExpression::anchoredPattern(pattern));
+            if(regex.isValid()&&regex.match(text).hasMatch()){matched=true;break;}
+        }
+        if(!matched)return;
+        pages->setCurrentIndex(0);{QSignalBlocker block(input);input->setText(text);}lookup(false,false,true);
+    });
     online = new OnlineService;
     online->moveToThread(&networkThread);
     connect(&networkThread, &QThread::finished, online, &QObject::deleteLater);
@@ -237,6 +258,9 @@ void MainWindow::showEvent(QShowEvent *event) {
     // Windows 11 draws a light DWM outline even for a frameless window.
     const DWORD noBorder = 0xFFFFFFFE;
     DwmSetWindowAttribute(reinterpret_cast<HWND>(winId()), 34, &noBorder, sizeof(noBorder));
+    SetWindowPos(reinterpret_cast<HWND>(winId()),
+        settings.data.value("AlwaysOnTop").toBool(false)?HWND_TOPMOST:HWND_NOTOPMOST,
+        0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
 #endif
     if(startupScheduled)return;
     startupScheduled=true;
@@ -298,12 +322,16 @@ void MainWindow::createUi() {
         if(birdPet)birdPet->setPetVisible(visible);
         try{settings.save();}catch(const std::exception &e){toast(QString::fromUtf8(e.what()),true);}
     });
+    auto *pin=titleButton("pin",QStringLiteral("窗口置顶"));pin->setCheckable(true);
+    connect(pin,&QPushButton::clicked,this,[this](bool enabled){
+        settings.data.insert("AlwaysOnTop",enabled);
+        try{settings.save();}catch(const std::exception &e){toast(QString::fromUtf8(e.what()),true);}
+        applySettings(false);
+    });
     auto *about = titleButton("about", QStringLiteral("关于拾词"));
     auto *minimize = titleButton("minimize", QStringLiteral("最小化"));
-    auto *maximize = titleButton("maximize", QStringLiteral("最大化或还原"));
     auto *close = titleButton("close", QStringLiteral("关闭"));
     connect(minimize, &QPushButton::clicked, this, &QWidget::showMinimized);
-    connect(maximize, &QPushButton::clicked, this, [this] { isMaximized() ? showNormal() : showMaximized(); });
     connect(close, &QPushButton::clicked, this, &QWidget::close);
     connect(about, &QPushButton::clicked, this, [this] {
         QMessageBox box(QMessageBox::Information, QStringLiteral("关于拾词"), QStringLiteral("拾词 MyDict\n版本 ")+QStringLiteral(MYDICT_VERSION).remove(QStringLiteral("-shared"))+QStringLiteral(" · C++ / Qt\n作者 Yance Feng & Codex\n\n中英互译、跨平台共享单词本\nMIT License\nQt 为动态链接库，许可见 QT-NOTICES.md"), QMessageBox::Ok, this);
@@ -321,8 +349,8 @@ void MainWindow::createUi() {
     input = new QLineEdit; input->setObjectName("queryInput"); input->setPlaceholderText(QStringLiteral("输入中文或英文")); input->setClearButtonEnabled(true); input->setMinimumWidth(120); input->setMinimumHeight(34); input->setEnabled(false); bar->addWidget(input, 1);
     deepSeek = makeButton("deepSeekButton", QStringLiteral("切换查询和显示来源"), "whale"); deepSeek->setEnabled(false); deepSeek->setFixedWidth(34); bar->addWidget(deepSeek);
     query = new QPushButton(QStringLiteral("查询")); query->setObjectName("queryButton"); query->setMinimumWidth(54); query->setFixedHeight(34); query->setEnabled(false); bar->addWidget(query);
-    star = makeButton("favoriteButton", QStringLiteral("收藏或取消收藏当前词"), "star"); star->setIconSize(QSize(16,16)); star->setEnabled(false); bar->addWidget(star);
-    copy = makeButton("copyButton", QStringLiteral("复制当前释义"), "copy"); copy->setEnabled(false); bar->addWidget(copy);
+    star = makeButton("favoriteButton", QStringLiteral("收藏或取消收藏当前词"), "star"); star->setIconSize(QSize(16,16)); star->setEnabled(false); star->setToolTip(QStringLiteral("收藏")); bar->addWidget(star);
+    copy = makeButton("clipboardLookupButton", QStringLiteral("划词查询开关"), "copy"); copy->setCheckable(true); bar->addWidget(copy);
     lookupLayout->addLayout(bar);
     browser = new EntryBrowser; browser->setObjectName("entryBrowser"); browser->document()->setDocumentMargin(6); showMessage(QStringLiteral("拾词"), QStringLiteral("输入中文或英文，即可开始查询。")); lookupLayout->addWidget(browser,1);
     pages->addWidget(lookupPage);
@@ -436,6 +464,15 @@ void MainWindow::createUi() {
     connect(dailyTab,&QPushButton::clicked,this,[this]{pages->setCurrentIndex(3);if(initialized){dailyPage->configure(database,settings.data);dailyPage->activate();}});
     connect(pages,&QStackedWidget::currentChanged,this,[this](int page){lookupTab->setChecked(page==0);bookTab->setChecked(page==1||page==2);dailyTab->setChecked(page==3);});
     connect(dailyPage,&DailyPage::lookupRequested,this,[this](QString word){pages->setCurrentIndex(0);{QSignalBlocker block(input);input->setText(word);}lookup(false,false,true);});
+    connect(dailyPage,&DailyPage::generationSyncRequested,this,[this]{
+        if(!initialized||pendingClose){dailyPage->finishGenerationSync(QStringLiteral("请等待词库初始化完成后重试。"));return;}
+        if(!settings.data.value("CacheSync").toObject().value("Enabled").toBool()){
+            dailyPage->finishGenerationSync(QStringLiteral("请先在设置中开启词库同步，再生成今日词汇。"));return;
+        }
+        if(settings.databasePath()!=database.path()){dailyPage->finishGenerationSync(QStringLiteral("请重启应用后重试。"));return;}
+        dailyGenerationWaiting=true;
+        if(!syncing)runSync();
+    });
     connect(dailyPage,&DailyPage::workStarted,this,[this]{++pendingWrites;});
     connect(dailyPage,&DailyPage::workFinished,this,&MainWindow::writeFinished);
     connect(dailyPage,&DailyPage::unfavoriteRequested,this,[this](QString word,QString pair){writeFavorite(word,pair,false);});
@@ -457,7 +494,11 @@ void MainWindow::createUi() {
         updateDeepSeek();selectedPart.clear();lookup(false,false,false,true);
     });
     connect(star, &QPushButton::clicked, this, &MainWindow::favoriteCurrent);
-    connect(copy, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(browser->toPlainText().remove(QChar::ObjectReplacementCharacter).trimmed()); toast(QStringLiteral("已复制释义")); });
+    connect(copy,&QPushButton::clicked,this,[this](bool enabled){
+        auto config=settings.data.value("ClipboardLookup").toObject();config.insert("Enabled",enabled);settings.data.insert("ClipboardLookup",config);
+        try{settings.save();}catch(const std::exception &e){toast(QString::fromUtf8(e.what()),true);}
+        applySettings(false);
+    });
     connect(back, &QPushButton::clicked, this, [this] { navigate(-1); }); connect(forward, &QPushButton::clicked, this, [this] { navigate(1); });
     connect(lookupTab, &QPushButton::clicked, this, [this] { pages->setCurrentIndex(0); lookupTab->setChecked(true); bookTab->setChecked(false); input->setFocus(); });
     connect(pageJump, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int page) { offset=(page-1)*50; refreshBook(); });
@@ -488,7 +529,8 @@ void MainWindow::initialize() {
     struct Initial {HistorySelection selection;bool dirty=false;};
     background(this,[db,ai]() mutable {db.initialize();return Initial{db.navigateForSource(0,ai),db.revision()>db.syncedRevision()};},[this,ai](Initial initial) {
         initialized=true;input->setEnabled(true);query->setEnabled(true);deepSeek->setEnabled(true);input->setFocus();updateHistory();
-        dailyPage->configure(database,settings.data);if(pages->currentIndex()==3)dailyPage->activate();
+        dailyPage->configure(database,settings.data);if(dailyGenerationWaiting){dailyGenerationWaiting=false;if(!pendingClose)dailyPage->finishGenerationSync();}
+        else if(pages->currentIndex()==3)dailyPage->activate();
         if(initial.dirty)dirty();
         if(!initial.selection.word.isEmpty()&&input->text().isEmpty()){showSelection(initial.selection);if(ai!=useDeepSeek())lookup(false,false,false,true);}
         if(pages->currentIndex()==1)refreshBook();
@@ -500,8 +542,8 @@ void MainWindow::updateFonts(bool includePhonetic) {
     if(!startupReady)return;
     // Only keys consumed by this UI/HTML renderer belong here. WPF-only keys,
     // compatibility FontName fields and unrelated font files are not loaded.
-    const auto ui=styleValue(settings.data,"font.mainwindow.window.1.fontfamily","Microsoft YaHei UI");
-    const auto body=styleValue(settings.data,"font.doc.body","Microsoft YaHei UI");
+    const auto ui=styleValue(settings.data,"font.mainwindow.window.1.fontfamily","Microsoft YaHei");
+    const auto body=styleValue(settings.data,"font.doc.body","Microsoft YaHei");
     QSet<QString> families{ui,body,
         styleValue(settings.data,"font.doc.serif","Georgia")};
     if(includePhonetic)families.insert(styleValue(settings.data,"font.doc.phonetic","Segoe UI"));
@@ -527,8 +569,8 @@ void MainWindow::showMessage(const QString &title,const QString &message) {
     browser->setHtml(EntryRenderer::message(title,message,settings.data));
 }
 void MainWindow::showSourcePlaceholder(const QString &word,bool loading) {
-    currentEntry={};selectedPart.clear();favorite=false;star->setEnabled(false);copy->setEnabled(false);query->setText(QStringLiteral("查询"));
-    star->setIcon(vectorIcon("star",QColor("#8A67C1")));
+    currentEntry={};selectedPart.clear();favorite=false;star->setEnabled(false);query->setText(QStringLiteral("查询"));
+    star->setIcon(vectorIcon("star",QColor("#8A67C1")));star->setToolTip(QStringLiteral("收藏"));
     if(word.isEmpty()){showMessage(QStringLiteral("拾词"),QStringLiteral("输入中文或英文，即可开始查询。"));return;}
     const auto source=useDeepSeek()?QStringLiteral("DeepSeek"):QStringLiteral("在线词典");
     showMessage(word,loading?QStringLiteral("正在读取%1缓存…").arg(source):QStringLiteral("暂无%1释义，点击查询或按回车获取。").arg(source));
@@ -539,13 +581,29 @@ void MainWindow::showSelection(const HistorySelection &selection) {
 }
 
 void MainWindow::applySettings(bool restoreWindow) {
+    const bool pinned=settings.data.value("AlwaysOnTop").toBool(false);
+    if(auto *pin=findChild<QPushButton*>("pin")){pin->setChecked(pinned);pin->setIcon(vectorIcon("pin",pinned?QColor("#69D59B"):QColor(Qt::white)));}
+#ifdef Q_OS_WIN
+    // Change only the native Z order; Qt window flags hide/recreate the window.
+    if(testAttribute(Qt::WA_WState_Created)){
+        const auto handle=reinterpret_cast<HWND>(winId());
+        const bool currentlyPinned=(GetWindowLongPtr(handle,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0;
+        if(currentlyPinned!=pinned)
+            SetWindowPos(handle,pinned?HWND_TOPMOST:HWND_NOTOPMOST,0,0,0,0,
+                         SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+    }
+#else
+    if(windowFlags().testFlag(Qt::WindowStaysOnTopHint)!=pinned){const bool visible=isVisible();setWindowFlag(Qt::WindowStaysOnTopHint,pinned);if(visible)show();}
+#endif
+    if(copy){const bool enabled=settings.data.value("ClipboardLookup").toObject().value("Enabled").toBool(false);copy->setChecked(enabled);copy->setToolTip(enabled?QStringLiteral("关闭剪贴板查词"):QStringLiteral("开启剪贴板查词"));copy->setIcon(vectorIcon("copy",enabled?QColor("#5C4BB7"):QColor("#A6A1B3")));copy->setStyleSheet("QPushButton:checked{background:#DCD3F4;border:1px solid #8A67C1;}");}
+
     if(birdToggle)birdToggle->setChecked(settings.data.value("BirdVisible").toBool(true));
     if(birdPet)birdPet->setPetVisible(settings.data.value("BirdVisible").toBool(true));
     updateFonts(!currentEntry.value("Record").toObject().value("Phonetic").toString().isEmpty());
     auto value=[this](QString key,QString fallback){return styleValue(settings.data,key,fallback);};
     auto validColor=[&](QString key,QString fallback){QColor c(value(key,fallback));return c.isValid()?c.name():fallback;};
     const QString purple=validColor("color.c30234d","#30234D"), foreground=validColor("color.c272438","#272438"), backgroundColor=validColor("color.cf5f3fa","#F5F3FA"),accent=validColor("color.c5c4bb7","#5C4BB7");
-    const QString family=AppFonts::resolve(value("font.mainwindow.window.1.fontfamily","Microsoft YaHei UI"));
+    const QString family=AppFonts::resolve(value("font.mainwindow.window.1.fontfamily","Microsoft YaHei"));
     QFont uiFont(family);uiFont.setPixelSize(qRound(styleNumber(settings.data,"number.mainwindow.window.1.fontsize",14)));uiFont.setStyleStrategy(QFont::PreferAntialias);setFont(uiFont);
     setStyleSheet(QStringLiteral(
         "QMainWindow,QWidget#root{background:%1;color:%2;}"
@@ -578,7 +636,7 @@ void MainWindow::applySettings(bool restoreWindow) {
         "QPushButton[reviewChoice=true]:hover{background:#F0EBFA;border-color:%4;}"
         "QPushButton[reviewChoice=true] QLabel{font-size:%6px;color:%2;background:transparent;}"
         "QPushButton#reviewUnfamiliar{background:#EEE4D2;color:#805B21;font-weight:700;}"
-        "QToolTip{height:0px;opacity:0;}QMenu{background:white;color:%2;}"
+        "QToolTip{color:#F8F6FF;background:#40364F;border:1px solid #655776;border-radius:4px;padding:4px 7px;}QMenu{background:white;color:%2;}"
         "QMenu::item:selected{background:#EDE7FA;}"
         ).arg(backgroundColor,foreground,purple,accent)
          .arg(qRound(32 * styleNumber(settings.data,"number.doc.scale",.9)))
@@ -662,10 +720,11 @@ void MainWindow::changeIdentity(){
                 if(settings.databasePath()!=targetPath){QTimer::singleShot(0,this,&MainWindow::changeIdentity);return;}
                 dailyPage->configure(nextDatabase,settings.data);
                 database=nextDatabase;profileLock=nextLock;activeUsername=targetUser;offset=0;total=0;firstDirtyAt=0;dirtyGeneration=0;
-                switchingIdentity=false;initialized=true;pages->setEnabled(true);input->setEnabled(true);query->setEnabled(true);deepSeek->setEnabled(true);star->setEnabled(false);copy->setEnabled(false);query->setText(QStringLiteral("查询"));
+                switchingIdentity=false;initialized=true;pages->setEnabled(true);input->setEnabled(true);query->setEnabled(true);deepSeek->setEnabled(true);star->setEnabled(false);query->setText(QStringLiteral("查询"));
                 currentEntry={};selectedPart.clear();
                 showSelection(initial.selection);if(ai!=useDeepSeek())lookup(false,false,false,true);
-                if(pages->currentIndex()==3)dailyPage->activate();
+                if(dailyGenerationWaiting){dailyGenerationWaiting=false;if(!pendingClose)dailyPage->finishGenerationSync();}
+        else if(pages->currentIndex()==3)dailyPage->activate();
                 if(initial.dirty)dirty();updateHistory();if(pages->currentIndex()==1)refreshBook();toast(QStringLiteral("已切换用户词库：")+targetUser);
                 if(settings.data.value("CacheSync").toObject().value("Enabled").toBool())QTimer::singleShot(800,this,[this]{if(!pendingClose)runSync(true);});
             },[this](QString error){writeFinished();if(pendingClose)return;switchingIdentity=false;pages->setEnabled(true);toast(error,true);initialize();});
@@ -716,7 +775,7 @@ void MainWindow::lookup(bool force,bool manual,bool link,bool cacheOnly) {
 }
 void MainWindow::launchOnline(quint64 revision,const QString &text,bool ai){
     if(revision!=requestId)return;query->setText(QStringLiteral("查询中"));
-    if(currentEntry.value("Word").toString()!=text){currentEntry={};selectedPart.clear();star->setEnabled(false);copy->setEnabled(false);showMessage(text,QStringLiteral("正在查询…"));}
+    if(currentEntry.value("Word").toString()!=text){currentEntry={};selectedPart.clear();star->setEnabled(false);showMessage(text,QStringLiteral("正在查询…"));}
     emit onlineLookup(revision,text,settings.data,ai);
 }
 void MainWindow::receiveEntry(quint64 revision,QJsonObject entry){
@@ -738,7 +797,7 @@ void MainWindow::refreshFavoriteState(){
     const auto id=requestId,version=favoriteRevision;
     background(this,[db,word,pair]{return db.isFavorite(word,pair);},[this,id,version,word,pair](bool saved){
         if(id!=requestId||version!=favoriteRevision||identity(currentEntry.value("Word").toString(),currentEntry.value("Pair").toString())!=identity(word,pair))return;
-        favorite=saved;star->setIcon(vectorIcon(saved?"star-filled":"star",QColor("#8A67C1")));star->setEnabled(true);
+        favorite=saved;star->setIcon(vectorIcon(saved?"star-filled":"star",QColor("#8A67C1")));star->setToolTip(saved?QStringLiteral("取消收藏"):QStringLiteral("收藏"));star->setEnabled(true);
     },[this,id,version](QString e){if(id==requestId&&version==favoriteRevision)toast(e,true);});
 }
 void MainWindow::updateHistory(){if(!initialized)return;auto db=database;background(this,[db]{return QPair<bool,bool>(db.canNavigate(-1),db.canNavigate(1));},[this](QPair<bool,bool> state){back->setEnabled(state.first);forward->setEnabled(state.second);},[this](QString e){toast(e,true);});}
@@ -779,7 +838,7 @@ void MainWindow::writeFavorite(QString word,QString pair,bool saved){
     auto db=database;++pendingWrites;
     background(this,[db,word,pair,saved]()mutable{db.setFavorite(word,pair,saved);return true;},[this,key,saved](bool){
         favoriteWrites.remove(key);writeFinished();dirty();if(dailyPage)dailyPage->activate();
-        if(!currentEntry.isEmpty()&&identity(currentEntry.value("Word").toString(),currentEntry.value("Pair").toString())==key){++favoriteRevision;favorite=saved;star->setIcon(vectorIcon(saved?"star-filled":"star",QColor("#8A67C1")));star->setEnabled(true);}
+        if(!currentEntry.isEmpty()&&identity(currentEntry.value("Word").toString(),currentEntry.value("Pair").toString())==key){++favoriteRevision;favorite=saved;star->setIcon(vectorIcon(saved?"star-filled":"star",QColor("#8A67C1")));star->setToolTip(saved?QStringLiteral("取消收藏"):QStringLiteral("收藏"));star->setEnabled(true);}
         if(pages->currentIndex()==1)refreshBook();
     },[this,key](QString e){favoriteWrites.remove(key);writeFinished();if(identity(currentEntry.value("Word").toString(),currentEntry.value("Pair").toString())==key){++favoriteRevision;refreshFavoriteState();}toast(e,true);if(pages->currentIndex()==1)refreshBook();});
 }
@@ -795,7 +854,7 @@ void MainWindow::refreshBook(){
         double wordSize=styleNumber(settings.data,"number.book.word_size",12.6),translationSize=styleNumber(settings.data,"number.book.translation_size",10.8);
         int wordHeight=qMax(qRound(styleNumber(settings.data,"number.book.word_line_height",15.3)),qRound(wordSize+2));
         int translationHeight=qMax(qRound(styleNumber(settings.data,"number.book.translation_line_height",13.77)),qRound(translationSize+2));
-        const QString family=AppFonts::resolve(styleValue(settings.data,"font.doc.body","Microsoft YaHei UI"));
+        const QString family=AppFonts::resolve(styleValue(settings.data,"font.doc.body","Microsoft YaHei"));
         auto padding=styleValue(settings.data,"thickness.book.row_padding","8,2").split(',');
         int left=8,right=8,top=2,bottom=2;
         if(padding.size()==2){left=right=qBound(0,padding[0].toInt(),30);top=bottom=qBound(0,padding[1].toInt(),30);}
@@ -814,7 +873,7 @@ void MainWindow::refreshBook(){
             if(row.hasAi){auto *icon=new QLabel;icon->setObjectName("aiSource");icon->setPixmap(vectorIcon("whale",QColor("#4D6BFE"),18).pixmap(18,18));icon->setFixedSize(18,24);icon->setAlignment(Qt::AlignCenter);icon->setAccessibleName(QStringLiteral("有 DeepSeek 释义"));sourceLayout->addWidget(icon,0,Qt::AlignVCenter);}
             if(row.hasOnline){auto *icon=new QLabel;icon->setObjectName("onlineSource");icon->setPixmap(vectorIcon("online",QColor("#8E83A7"),16).pixmap(16,16));icon->setFixedSize(18,24);icon->setAlignment(Qt::AlignCenter);icon->setAccessibleName(QStringLiteral("有在线词典释义"));sourceLayout->addWidget(icon,0,Qt::AlignVCenter);}
             sources->setAttribute(Qt::WA_TransparentForMouseEvents);rowLayout->addWidget(sources,0,Qt::AlignVCenter);
-            auto *save=new QPushButton;save->setObjectName("rowFavorite");save->setProperty("wordId",row.id);save->setIcon(vectorIcon(row.favorite?"star-filled":"star",QColor("#8A67C1"),18));save->setIconSize(QSize(18,18));save->setFixedSize(26,26);save->setStyleSheet("QPushButton{background:transparent;padding:0;}QPushButton:hover{background:#E8DFF4;}");save->setAccessibleName(row.favorite?QStringLiteral("取消收藏 ")+row.word:QStringLiteral("收藏 ")+row.word);rowLayout->addWidget(save,0,Qt::AlignVCenter);
+            auto *save=new QPushButton;save->setObjectName("rowFavorite");save->setProperty("wordId",row.id);save->setIcon(vectorIcon(row.favorite?"star-filled":"star",QColor("#8A67C1"),18));save->setIconSize(QSize(18,18));save->setFixedSize(26,26);save->setStyleSheet("QPushButton{background:transparent;padding:0;}QPushButton:hover{background:#E8DFF4;}");save->setToolTip(row.favorite?QStringLiteral("取消收藏"):QStringLiteral("收藏"));save->setAccessibleName(row.favorite?QStringLiteral("取消收藏 ")+row.word:QStringLiteral("收藏 ")+row.word);rowLayout->addWidget(save,0,Qt::AlignVCenter);
             connect(save,&QPushButton::clicked,this,[this,row,save]{save->setEnabled(false);setRowFavorite(row);});
             item->setSizeHint(QSize(0,qMax(26,word->height()+summary->height())+top+bottom));book->addItem(item);book->setItemWidget(item,widget);
         }
@@ -1014,11 +1073,12 @@ void MainWindow::runSync(bool pullOnly){
         if(result.pending||generation!=dirtyGeneration){if(!firstDirtyAt)dirty();}else firstDirtyAt=0;
         if(result.pending||generation!=dirtyGeneration)syncIconState(sync,QStringLiteral("待同步"));
         refreshBook();updateHistory();
-        if(pages->currentIndex()==3)dailyPage->activate();
+        if(dailyGenerationWaiting){dailyGenerationWaiting=false;if(!pendingClose)dailyPage->finishGenerationSync();}
+        else if(pages->currentIndex()==3)dailyPage->activate();
         // Refresh only the chosen source, including a previously empty source
         // that has just arrived through sync. Do not interrupt a query/debounce.
         if(!input->text().trimmed().isEmpty()&&!inputDelay->isActive()&&query->text()==QStringLiteral("查询"))lookup(false,false,false,true);
-    },[this](QString error){syncing=false;sync->setEnabled(true);syncIconState(sync,QStringLiteral("重试同步"));toast(QStringLiteral("同步失败：")+error+QStringLiteral("\n本地词库已保存，可点击重试。"),true);});
+    },[this](QString error){if(dailyGenerationWaiting){dailyGenerationWaiting=false;dailyPage->finishGenerationSync(QStringLiteral("同步失败，未生成新词汇。\n")+error);}syncing=false;sync->setEnabled(true);syncIconState(sync,QStringLiteral("重试同步"));toast(QStringLiteral("同步失败：")+error+QStringLiteral("\n本地词库已保存，可点击重试。"),true);});
 }
 void MainWindow::exportBook(){
     if(!initialized)return;QString path=QFileDialog::getSaveFileName(this,QStringLiteral("导出单词本"),QDir::homePath()+"/MyDict.csv",QStringLiteral("CSV 文件 (*.csv)"));if(path.isEmpty())return;auto db=database;QString search=filter->text().trimmed();bool only=true;
@@ -1047,9 +1107,8 @@ void MainWindow::adjustTypography(double fontDelta,double lineDelta){
 bool MainWindow::eventFilter(QObject *watched,QEvent *event){
     auto *widget=qobject_cast<QWidget*>(watched);
     if(!widget||widget->window()!=this)return QMainWindow::eventFilter(watched,event);
-    if(event->type()==QEvent::ToolTip)return true;
+    if(event->type()==QEvent::ToolTip && watched->objectName()!=QStringLiteral("favoriteButton") && watched->objectName()!=QStringLiteral("dailyFavorite") && watched->objectName()!=QStringLiteral("rowFavorite") && watched->objectName()!=QStringLiteral("clipboardLookupButton"))return true;
     if(event->type()==QEvent::Resize&&watched==book&&emptyBook)emptyBook->setGeometry(book->rect());
-    if(event->type()==QEvent::MouseButtonDblClick&&watched==titleBar){auto *e=static_cast<QMouseEvent*>(event);if(e->button()==Qt::LeftButton){isMaximized()?showNormal():showMaximized();return true;}}
     if(event->type()==QEvent::MouseButtonPress){
         auto *e=static_cast<QMouseEvent*>(event);if(e->button()!=Qt::LeftButton)return false;QPoint global=globalPoint(e),local=mapFromGlobal(global);Qt::Edges edges;
         if(!isMaximized()){if(local.x()<5)edges|=Qt::LeftEdge;if(local.x()>width()-6)edges|=Qt::RightEdge;if(local.y()<5)edges|=Qt::TopEdge;if(local.y()>height()-6)edges|=Qt::BottomEdge;}

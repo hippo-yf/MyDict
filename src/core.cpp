@@ -119,6 +119,14 @@ QString deviceUsername() {
     return QStringLiteral("device-") + QString::fromLatin1(hash.left(24));
 }
 void validateSettings(QJsonObject &data) {
+    if(data.contains("ClipboardLookup")){
+        if(!data.value("ClipboardLookup").isObject())fail(QStringLiteral("ClipboardLookup 必须是对象。"));
+        const auto config=data.value("ClipboardLookup").toObject();
+        if(!config.value("Enabled").isBool()||!config.value("Patterns").isArray())fail(QStringLiteral("ClipboardLookup 需要 Enabled 布尔值和 Patterns 数组。"));
+        for(const auto value:config.value("Patterns").toArray())
+            if(!value.isString()||value.toString().isEmpty()||!QRegularExpression(QRegularExpression::anchoredPattern(value.toString())).isValid())fail(QStringLiteral("ClipboardLookup.Patterns 中有无效正则表达式。"));
+    }
+
     auto user = data.value(QStringLiteral("username")).toString().trimmed();
     if (user.isEmpty()) { user = deviceUsername(); data[QStringLiteral("username")] = user; }
     const QRegularExpression validUser(QStringLiteral("^[a-z0-9_-]{1,64}$"));
@@ -451,21 +459,60 @@ QString shortTranslation(QJsonObject entry) {
 }
 qint64 utcTicks() { return QDateTime::currentMSecsSinceEpoch() * 10000 + EpochTicks; }
 
+static QJsonObject unpackSettings(QJsonObject object);
 QJsonObject defaultSettings() {
     QJsonObject ai{{QStringLiteral("Enabled"), false}, {QStringLiteral("ApiKey"), QStringLiteral("")}, {QStringLiteral("Endpoint"), QStringLiteral("https://api.deepseek.com/chat/completions")}, {QStringLiteral("Model"), QStringLiteral("deepseek-flash")}, {QStringLiteral("TimeoutSeconds"), 90}, {QStringLiteral("MaxTokens"), 8192}};
     QJsonObject sync{{QStringLiteral("Enabled"), true}, {QStringLiteral("Repository"), QStringLiteral("git@gitee.com:hippo-yf/MyDict-Cache.git")}, {QStringLiteral("PrivateKeyPath"), QStringLiteral("")}, {QStringLiteral("KnownHostsPath"), QStringLiteral("")}, {QStringLiteral("DeviceId"), QStringLiteral("")}};
-    QJsonObject result{{QStringLiteral("username"), QStringLiteral("")}, {QStringLiteral("DeepSeek"), ai}, {QStringLiteral("CacheSync"), sync}, {QStringLiteral("FontName"), QStringLiteral("Microsoft YaHei UI")}, {QStringLiteral("FontSize"), 14}, {QStringLiteral("DefinitionFontName"), QStringLiteral("Georgia")}, {QStringLiteral("DelayMs"), 650}, {QStringLiteral("Provider"), QStringLiteral("MyMemory")}, {QStringLiteral("LibreUrl"), QStringLiteral("https://libretranslate.com/translate")}, {QStringLiteral("ApiKey"), QStringLiteral("")}, {QStringLiteral("ProtectedApiKey"), QJsonValue::Null}, {QStringLiteral("ShowExamples"), true}, {QStringLiteral("ShowDerived"), true}, {QStringLiteral("Window"), QJsonValue::Null}, {QStringLiteral("Styles"), QJsonObject()}, {QStringLiteral("_配置版本"), 3}};
+    QJsonObject result{{QStringLiteral("username"), QStringLiteral("")}, {QStringLiteral("DeepSeek"), ai}, {QStringLiteral("CacheSync"), sync}, {QStringLiteral("FontName"), QStringLiteral("Microsoft YaHei")}, {QStringLiteral("FontSize"), 14}, {QStringLiteral("DefinitionFontName"), QStringLiteral("Georgia")}, {QStringLiteral("DelayMs"), 650}, {QStringLiteral("Provider"), QStringLiteral("MyMemory")}, {QStringLiteral("LibreUrl"), QStringLiteral("https://libretranslate.com/translate")}, {QStringLiteral("ApiKey"), QStringLiteral("")}, {QStringLiteral("ProtectedApiKey"), QJsonValue::Null}, {QStringLiteral("ShowExamples"), true}, {QStringLiteral("ShowDerived"), true}, {QStringLiteral("Window"), QJsonValue::Null}, {QStringLiteral("Styles"), QJsonObject()}, {QStringLiteral("_配置版本"), 3}};
     result.insert("DailyWord",QJsonObject{{"ShowImage",true},{"Enabled",true},{"TimeZone","Asia/Shanghai"},{"Difficulty","中等"},{"MaxRequestsPerDay",2},{"RepeatDays",90},{"Model",""},
         {"Feeds",QJsonArray{QJsonObject{{"Topic","科学"},{"Name","The Guardian · Science"},{"Url","https://www.theguardian.com/science/rss"}},QJsonObject{{"Topic","新闻"},{"Name","The Guardian · World"},{"Url","https://www.theguardian.com/world/rss"}},QJsonObject{{"Topic","社会"},{"Name","The Guardian · Society"},{"Url","https://www.theguardian.com/society/rss"}}}}});
 
     QFile resource(QStringLiteral(":/settings.example.json"));
     if (resource.open(QIODevice::ReadOnly)) {
         auto object = QJsonDocument::fromJson(resource.readAll()).object();
-        if (!object.isEmpty()) result = mergeObjects(result, object);
+        if (!object.isEmpty()) result = mergeObjects(result, unpackSettings(object));
     }
     return result;
 }
 Settings::Settings(QString dir) : directory(QDir(dir).absolutePath()), path(QDir(directory).filePath(QStringLiteral("settings.json"))), data(defaultSettings()) {}
+
+static QJsonObject unpackSettings(QJsonObject object){
+    for(const auto &group:QStringList{"01_基本设置","02_查询设置","03_窗口设置"}){
+        const auto values=object.take(group).toObject();
+        for(auto it=values.begin();it!=values.end();++it)object.insert(it.key(),it.value());
+    }
+    return object;
+}
+static QByteArray orderedSettings(const QJsonObject &data,const QByteArray &previous){
+    QJsonObject root=data;
+    const QList<QPair<QString,QStringList>> groups={
+        {"01_基本设置",{"username","FontName","FontSize","DefinitionFontName"}},
+        {"02_查询设置",{"DelayMs","Provider","LibreUrl","ApiKey","ProtectedApiKey","ShowExamples","ShowDerived"}},
+        {"03_窗口设置",{"Window","AlwaysOnTop","BirdVisible"}}};
+    for(const auto &group:groups){QJsonObject values;for(const auto &key:group.second){if(root.contains(key))values.insert(key,root.take(key));if(root.contains(key+"_说明"))values.insert(key+"_说明",root.take(key+"_说明"));}root.insert(group.first,values);}
+    QStringList order;
+    QRegularExpression keys(QStringLiteral("\"((?:[^\"\\\\]|\\\\.)*)\"\\s*:"));
+    auto matches=keys.globalMatch(QString::fromUtf8(previous));while(matches.hasNext()){const auto key=matches.next().captured(1);if(!order.contains(key))order.append(key);}
+    std::function<QByteArray(QJsonValue,int)> write=[&](QJsonValue value,int depth)->QByteArray{
+        if(!value.isObject()){auto bytes=QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);return bytes.mid(1,bytes.size()-2);}
+        auto obj=value.toObject();const auto oldNotes=obj.take("_说明").toObject();QStringList names;
+        // Legacy _Field entries already contain documentation, not settings.
+        for(const auto &key:obj.keys()){
+            if(key.startsWith('_')&&!key.endsWith("_说明")&&obj.contains(key.mid(1))&&obj.value(key).isString()){
+                obj.insert(key.mid(1)+"_说明",obj.take(key));
+                obj.remove(key+"_说明");
+            }
+        }
+        for(const auto &key:obj.keys())if(key.endsWith("_说明_说明"))obj.remove(key);
+        for(const auto &key:order)if(obj.contains(key)&&!key.endsWith("_说明"))names.append(key);
+        for(const auto &key:obj.keys())if(!key.endsWith("_说明")&&!names.contains(key))names.append(key);
+        QByteArray out="{\n";bool first=true;
+        auto append=[&](QString key,QJsonValue v){if(!first)out+=",\n";first=false;out+=QByteArray((depth+1)*2,' ')+write(key,depth+1)+": "+write(v,depth+1);};
+        for(const auto &key:names){append(key,obj.value(key));if(obj.value(key).isObject())continue;auto note=obj.value(key+"_说明");if(note.isUndefined())note=oldNotes.value(key);if(note.isUndefined())note=QStringLiteral("配置值，修改时保持当前数据类型。");append(key+"_说明",note);}
+        return out+"\n"+QByteArray(depth*2,' ')+"}";
+    };
+    return write(root,0)+"\n";
+}
 void Settings::load() {
     QFile file(path);
     if (!file.exists()) { data = defaultSettings(); validateSettings(data); save(); return; }
@@ -478,17 +525,19 @@ void Settings::load() {
     QJsonParseError error;
     auto doc = QJsonDocument::fromJson(bytes, &error);
     if (error.error != QJsonParseError::NoError || !doc.isObject()) fail(QStringLiteral("settings.json 不是有效 JSON：") + error.errorString());
-    auto candidate = mergeObjects(defaultSettings(), doc.object());
+    auto candidate = mergeObjects(defaultSettings(), unpackSettings(doc.object()));
     validateSettings(candidate);
-    bool identityChanged = doc.object().value(QStringLiteral("username")).toString().isEmpty()
-        || doc.object().value(QStringLiteral("CacheSync")).toObject().value(QStringLiteral("DeviceId")).toString().isEmpty();
+    const auto loaded=unpackSettings(doc.object());
+    bool identityChanged = loaded.value(QStringLiteral("username")).toString().isEmpty()
+        || loaded.value(QStringLiteral("CacheSync")).toObject().value(QStringLiteral("DeviceId")).toString().isEmpty();
     data = candidate; loadedBytes = bytes;
     if (identityChanged) save();
 }
 void Settings::save() {
     auto candidate = data; validateSettings(candidate);
     if (!QDir().mkpath(directory)) fail(QStringLiteral("无法创建设置目录。"));
-    QByteArray bytes = QJsonDocument(candidate).toJson(QJsonDocument::Indented);
+    QFile layout(path);QByteArray previous;if(layout.open(QIODevice::ReadOnly)){previous=layout.readAll();layout.close();}
+    QByteArray bytes = orderedSettings(candidate,previous);
     QFile original(path);
     if (original.exists()) {
         if (!original.open(QIODevice::ReadOnly)) fail(QStringLiteral("无法备份原设置。"));

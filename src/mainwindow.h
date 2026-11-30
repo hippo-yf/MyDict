@@ -63,6 +63,7 @@ private:
     int reviewSelection = -1;
     quint64 requestId = 0, bookRevision = 0, dirtyGeneration = 0, favoriteRevision = 0;
     int pendingWrites = 0, offset = 0, total = 0;
+    bool dailyGenerationWaiting = false;
     bool startupScheduled = false, startupReady = false;
     bool initialized = false, syncing = false, pendingClose = false, favorite = false, savingSettings = false, switchingIdentity = false;
     QSet<QString> removingWords;

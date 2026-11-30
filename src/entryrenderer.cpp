@@ -120,7 +120,7 @@ public:
         double actualSize = size;
         if (styles.contains("number.doc.size." + QString::number(size))) actualSize = styles.value("number.doc.size." + QString::number(size)).toVariant().toDouble();
         return QString("<p style=\"margin:%1px 0px;line-height:%2%;font-size:%3px;font-family:'%4';color:%5;%6\">%7</p>")
-            .arg(margin).arg(qRound(qMax(.8, styleNumber(settings,"number.doc.line_spacing",1.35) * leading) * 100)).arg(actualSize * scale).arg(serif ? font("font.doc.serif", "Georgia") : font("font.doc.body", "sans-serif")).arg(c, extra, body);
+            .arg(margin).arg(qRound(qMax(.8, styleNumber(settings,"number.doc.line_spacing",1.35) * leading) * 100)).arg(actualSize * scale).arg(serif ? font("font.doc.serif", "Georgia") : font("font.doc.body", "Microsoft YaHei")).arg(c, extra, body);
     }
     QString relation(QString label, const QString &text, QString c = "#0874C4") const {
         if (text.trimmed().isEmpty()) return {};
@@ -165,12 +165,12 @@ public:
                 const auto label=part=="All"?part:englishPart(part);
                 const auto href=escape(QString::fromLatin1(QUrl::toPercentEncoding(part=="All"?QString():part)));
                 out += "<td bgcolor=\""+QString(active?"#4E8848":"#DCEED9")+"\">";
-                out += "<a style=\"font-family:'"+font("font.mainwindow.window.1.fontfamily","Microsoft YaHei UI")+"';font-size:"+QString::number(18*scale)+"px;font-weight:900;text-decoration:none;color:"+(active?"#FFFFFF":"#315E35")+"\" href=\"pos:"+href+"\">&nbsp;"+escape(label)+"&nbsp;</a></td>";
+                out += "<a style=\"font-family:'"+font("font.mainwindow.window.1.fontfamily","Microsoft YaHei")+"';font-size:"+QString::number(18*scale)+"px;font-weight:900;text-decoration:none;color:"+(active?"#FFFFFF":"#315E35")+"\" href=\"pos:"+href+"\">&nbsp;"+escape(label)+"&nbsp;</a></td>";
             }
             out += "</tr></table>";
         }
         if (portion != 2) {
-        out += paragraph("<b>" + escape(entry.value("Word").toString()) + "</b> <span style=\"font-size:" + QString::number(17 * scale) + "px;font-family:'" + font("font.doc.body", "sans-serif") + "';color:" + clr("#008577") + ";\">" + escape(shortTranslation(entry)) + "</span>", 34, clr("#0074CB"), true, {}, 3);
+        out += paragraph("<b>" + escape(entry.value("Word").toString()) + "</b> <span style=\"font-size:" + QString::number(17 * scale) + "px;font-family:'" + font("font.doc.body", "Microsoft YaHei") + "';color:" + clr("#008577") + ";\">" + escape(shortTranslation(entry)) + "</span>", 34, clr("#0074CB"), true, {}, 3);
         QString phonetic = record.value("Phonetic").toString();
         QString phoneticLine = escape(phonetic);
         if (inlineParts) {
@@ -201,7 +201,7 @@ public:
         if(hasSegments){QStringList labels;for(auto item:QList<QPair<QString,QString>>{{"subject","主语"},{"predicate","谓语"},{"object","宾语"},{"complement","表语/补语"},{"adverbial","状语"},{"modifier","修饰语"}})labels<<"<span style=\"color:"+roleColor(item.first)+";font-weight:"+weight(item.first=="predicate"?"weight.grammar.predicate":"weight.doc.normal",item.first=="predicate"?"Bold":"Normal")+"\">"+item.second+"</span>";out+=paragraph(labels.join("　"),styleNumber(settings,"number.grammar.legend_size",11),"#777777");}
         for (const auto &part : parts) {
             if (!selectedPart.isEmpty() && selectedPart != part) continue;
-            out += paragraph("<b><i>" + escape(englishPart(part)) + "</i></b>　<span style=\"font-family:'" + font("font.doc.body", "sans-serif") + "';font-size:" + QString::number(16 * scale) + "px;color:#666666\">" + words(forms(record, part), "#666666") + "</span>", 15, clr("#D88632"), true, {}, 6);
+            out += paragraph("<b><i>" + escape(englishPart(part)) + "</i></b>　<span style=\"font-family:'" + font("font.doc.body", "Microsoft YaHei") + "';font-size:" + QString::number(16 * scale) + "px;color:#666666\">" + words(forms(record, part), "#666666") + "</span>", 15, clr("#D88632"), true, {}, 6);
             QSet<QString> seen;
             int index = 0;
             QStringList synonyms, antonyms;
@@ -230,7 +230,7 @@ public:
                         if (examples.isEmpty() && !sense.value("Example").toString().isEmpty()) examples.append(QJsonObject{{"Text", sense.value("Example")}});
                         for (auto value : examples) {
                             auto example = value.toObject();
-                            const auto marker = "<span style=\"color:#BADCF5;font-family:\'" + font("font.doc.body", "sans-serif") + "\';font-size:" + QString::number(14 * scale) + "px;font-style:normal;font-weight:400\">│ </span>";
+                            const auto marker = "<span style=\"color:#BADCF5;font-family:\'" + font("font.doc.body", "Microsoft YaHei") + "\';font-size:" + QString::number(14 * scale) + "px;font-style:normal;font-weight:400\">│ </span>";
                             out += paragraph(marker + sentence(example.value("Text").toString(), example.value("Segments").toArray(), "#707070"), 18, "#707070", true, "font-style:italic;margin-left:22px;", 2);
                             if (!example.value("Chinese").toString().isEmpty()) out += paragraph(marker + escape(example.value("Chinese").toString()), 14, clr("#008577"), false, "margin-left:22px;", 1);
                         }

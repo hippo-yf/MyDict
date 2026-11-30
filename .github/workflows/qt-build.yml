@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     tags: ["qt-v*"]
-    branches: ["codex/qt-cross-platform"]
+    branches: ["qt"]
     paths: ["src/**", "tests/*_test.cpp", "CMakeLists.txt", "resources.qrc", "environment.yml", "tools/package-qt.py", "packaging/**", "*.json", "QT-NOTICES.md", ".github/workflows/qt-build.yml"]
   pull_request:
     paths: ["src/**", "tests/**", "tools/**", "CMakeLists.txt", "resources.qrc", ".github/workflows/qt-build.yml"]

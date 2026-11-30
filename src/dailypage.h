@@ -13,9 +13,11 @@ public:
     explicit DailyPage(QWidget *parent=nullptr);
     void configure(Database db,QJsonObject settings);
     void activate();
+    void finishGenerationSync(QString error = {});
     void cancel();
     ~DailyPage() override;
 signals:
+    void generationSyncRequested();
     void lookupRequested(QString word);
     void unfavoriteRequested(QString word,QString pair);
     void workStarted();

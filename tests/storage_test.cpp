@@ -320,7 +320,7 @@ private slots:
             Settings restored(temp.path()); restored.load();
             QCOMPARE(restored.data["_lock_revision"].toString(), QString("after"));
             QCOMPARE(restored.username(), user); QCOMPARE(restored.data["CacheSync"].toObject()["DeviceId"].toString(), device);
-            QCOMPARE(QJsonDocument::fromJson(bytes(settings.path + ".bak")).object()["username"].toString(), user);
+            QCOMPARE(QJsonDocument::fromJson(bytes(settings.path + ".bak")).object()[QStringLiteral("01_基本设置")].toObject()["username"].toString(), user);
             QVERIFY(!settings.reload());
         }
 #else

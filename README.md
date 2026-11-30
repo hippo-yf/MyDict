@@ -4,9 +4,9 @@
 
 跨平台接入与缓存格式见 [共享词库说明](docs/SHARED_WORDBOOK.md)，配置参考 [共享用户示例](configs/shared-user.example.json)。已有 C# 公共格式缓存仍兼容；C# 和原生 C++ 客户端源码、构建及开发分支已移除，旧发布标签保留。
 
-## Qt 1.7.0 下载
+## Qt 1.8.0 下载
 
-[下载 Qt 1.7.0](https://github.com/hippo-yf/MyDict/releases/tag/qt-v1.7.0)。提供 Windows x64 便携 ZIP、Linux x64 压缩包，以及 macOS arm64 / x64 的 `.app` 压缩包，随包提供 SHA256 校验值和运行库，无需安装 Conda。
+[下载 Qt 1.8.0](https://github.com/hippo-yf/MyDict/releases/tag/qt-v1.8.0)。提供 Windows x64 便携 ZIP、Linux x64 压缩包，以及 macOS arm64 / x64 的 `.app` 压缩包，随包提供 SHA256 校验值和运行库，无需安装 Conda。
 
 Windows 解压后运行 `bin/MyDictQt.exe`，Linux 解压后运行顶层 `MyDictQt` 启动脚本。macOS 按处理器选择对应压缩包，解压后运行 `.app`。macOS 使用临时签名，尚未经过 Apple 公证，首次启动可能需要在系统安全设置中允许打开。
 
