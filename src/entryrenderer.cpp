@@ -16,6 +16,7 @@
 #include <QHash>
 #include <QFontMetricsF>
 #include <QPainter>
+#include <QStyleOption>
 #include <QAbstractTextDocumentLayout>
 #include <QTextImageFormat>
 #include <QUrl>
@@ -24,6 +25,23 @@
 #include <cmath>
 
 namespace MyDict {
+// Center the row's combined glyph bounds while keeping a shared baseline.
+class PartOfSpeechLabel final : public QLabel {
+public:
+    using QLabel::QLabel;
+    qreal rowGlyphCenterY=0;
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter painter(this);
+        QStyleOption option;option.initFrom(this);
+        style()->drawPrimitive(QStyle::PE_Widget,&option,&painter,this);
+        painter.setFont(font());painter.setPen(palette().color(QPalette::WindowText));
+        const auto bounds=QFontMetricsF(font()).tightBoundingRect(text());
+        const auto center=QRectF(contentsRect()).center();
+        painter.drawText(QPointF(std::round(center.x()-bounds.center().x()),
+                                std::round(center.y()-rowGlyphCenterY)),text());
+    }
+};
 static void flattenInto(QJsonObject &out, const QJsonObject &object) {
     for (auto i = object.begin(); i != object.end(); ++i) {
         if (i.key().startsWith('_')) continue;
@@ -327,14 +345,19 @@ void EntryBrowser::setHtml(const QString &html) {
     if(table.hasMatch()&&table.captured().contains("href=\"pos:")){
         partBar=new QWidget(this);partBar->setObjectName("partOfSpeechBar");
         auto *layout=new QHBoxLayout(partBar);layout->setContentsMargins(4,4,4,4);layout->setSpacing(5);
+        QList<PartOfSpeechLabel*> labels;QRectF rowBounds;int labelHeight=0;
         auto links=QRegularExpression(R"rx(<td bgcolor="([^"]+)"><a style="([^"]+)" href="(pos:[^"]*)">(.*?)</a></td>)rx").globalMatch(table.captured());
         while(links.hasNext()){
-            const auto match=links.next();auto *label=new QLabel(partBar);label->setObjectName("partOfSpeechLabel");
+            const auto match=links.next();auto *label=new PartOfSpeechLabel(partBar);label->setObjectName("partOfSpeechLabel");
             QString text=match.captured(4);text.replace("&nbsp;"," ");label->setText(text.trimmed());label->setTextFormat(Qt::PlainText);
             label->setAlignment(Qt::AlignCenter);label->setCursor(Qt::PointingHandCursor);label->setProperty("partHref",match.captured(3));
             label->setStyleSheet("QLabel {"+match.captured(2)+";background-color:"+match.captured(1)+";border-radius:8px;padding:6px 10px;} QLabel:hover {background-color:"+QString(match.captured(1)=="#4E8848"?"#3D7038":"#C3E2BD")+";} ");
+            label->ensurePolished();
+            rowBounds=rowBounds.united(QFontMetricsF(label->font()).tightBoundingRect(label->text()));
+            labelHeight=qMax(labelHeight,label->sizeHint().height());labels.append(label);
             label->installEventFilter(this);layout->addWidget(label);
         }
+        for(auto *label:labels){label->rowGlyphCenterY=rowBounds.center().y();label->setFixedHeight(labelHeight);}
         layout->addStretch();const int height=layout->sizeHint().height();partBar->setGeometry(0,0,width(),height);partBar->show();setViewportMargins(0,height,0,0);
         content.remove(table.capturedStart(),table.capturedLength());
     }

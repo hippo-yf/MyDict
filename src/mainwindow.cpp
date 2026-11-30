@@ -334,7 +334,7 @@ void MainWindow::createUi() {
     connect(minimize, &QPushButton::clicked, this, &QWidget::showMinimized);
     connect(close, &QPushButton::clicked, this, &QWidget::close);
     connect(about, &QPushButton::clicked, this, [this] {
-        QMessageBox box(QMessageBox::Information, QStringLiteral("关于拾词"), QStringLiteral("拾词 MyDict\n版本 ")+QStringLiteral(MYDICT_VERSION).remove(QStringLiteral("-shared"))+QStringLiteral(" · C++ / Qt\n作者 Yance Feng & Codex\n\n中英互译、跨平台共享单词本\nMIT License\nQt 为动态链接库，许可见 QT-NOTICES.md"), QMessageBox::Ok, this);
+        QMessageBox box(QMessageBox::Information, QStringLiteral("关于拾词"), QStringLiteral("拾词 MyDict\n版本 ")+QStringLiteral(MYDICT_VERSION).remove(QStringLiteral("-shared"))+QStringLiteral(" · C++ / Qt\nQt ")+QString::fromLatin1(qVersion())+QStringLiteral("\n作者 Yance Feng & Codex\n\n中英互译、跨平台共享单词本\nMIT License"), QMessageBox::Ok, this);
         box.setIconPixmap(windowIcon().pixmap(64,64)); box.exec();
     });
     layout->addWidget(titleBar);

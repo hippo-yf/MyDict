@@ -25,6 +25,7 @@
 #include <QTextFragment>
 #include <QStackedWidget>
 #include <QComboBox>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QImage>
 #include <QUuid>
@@ -112,6 +113,30 @@ private:
             {"Record",QJsonObject{{"Word","run"},{"Phonetic","/rʌn/"},{"Derived","runner 跑步者"},{"Forms",QJsonObject{{"ThirdPerson","runs"},{"PresentParticiple","running"},{"Past","ran"},{"PastParticiple","run"}}},{"Meanings",QJsonArray{QJsonObject{{"PartOfSpeech","verb"},{"Senses",QJsonArray{sense}}}}}}}};
     }
 private slots:
+    void readmeScreenshots(){try {
+        const auto output=qEnvironmentVariable("MYDICT_README_SCREENSHOTS");
+        if(output.isEmpty())QSKIP("Optional README screenshot capture");
+        QVERIFY(QDir().mkpath(output));QTemporaryDir dir;Settings config(dir.path());offlineSettings(config,"demo",true);
+        config.data.insert("BirdVisible",false);config.save();Database db(config.databasePath(),config.username());db.initialize();
+        auto run=entry();auto record=run.value("Record").toObject();auto meanings=record.value("Meanings").toArray();auto meaning=meanings[0].toObject();auto senses=meaning.value("Senses").toArray();
+        auto first=senses[0].toObject();first.insert("Collocations",QJsonArray{"run a marathon（跑马拉松）","run along the river（沿河跑步）"});
+        first.insert("Examples",QJsonArray{QJsonObject{{"Text","They run every day."},{"Chinese","他们每天跑步。"},{"Segments",QJsonArray{QJsonObject{{"Text","They "},{"Role","subject"}},QJsonObject{{"Text","run "},{"Role","predicate"}},QJsonObject{{"Text","every day."},{"Role","modifier"}}}}}});senses[0]=first;
+        senses.append(QJsonObject{{"Definition","To manage a business or organize an activity."},{"Chinese","经营；管理；组织"},{"Collocations",QJsonArray{"run a business（经营企业）","run a workshop（组织研讨会）"}},{"Examples",QJsonArray{QJsonObject{{"Text","She runs a small bookshop."},{"Chinese","她经营着一家小书店。"}}}}});
+        meaning.insert("Senses",senses);meanings[0]=meaning;record.insert("Meanings",meanings);run.insert("Record",record);db.saveFavorite(run);
+        const QList<QPair<QString,QString>> words{{"resilience","韧性；恢复能力"},{"explore","探索；探究"},{"inspire","激励；启发"},{"curious","好奇的；求知欲强的"},{"sustain","维持；支撑"},{"flourish","茁壮成长；繁荣"},{"insight","洞察力；深入理解"},{"adapt","适应；改编"},{"perspective","视角；观点"},{"discover","发现；找到"},{"remarkable","非凡的；引人注目的"}};
+        for(const auto &pair:words){QJsonObject e{{"Word",pair.first},{"Pair","en|zh-CN"},{"Summary",pair.second},{"Translation",pair.second},{"LookupSource","DeepSeek"},{"Record",QJsonObject{{"Word",pair.first}}}};db.saveFavorite(e);}
+        auto dailyEntry=run;dailyEntry.insert("Word","resilience");dailyEntry.insert("Summary","韧性；恢复能力");
+        dailyEntry.insert("Record",QJsonObject{{"Word","resilience"},{"Phonetic","/rɪˈzɪliəns/"},{"Derived","resilient adj. 有韧性的；适应力强的"},{"Meanings",QJsonArray{QJsonObject{{"PartOfSpeech","noun"},{"Senses",QJsonArray{QJsonObject{{"Definition","The ability to recover after difficulties or change."},{"Chinese","在困难或变化之后恢复的能力；韧性"},{"Examples",QJsonArray{QJsonObject{{"Text","Forests show remarkable resilience."},{"Chinese","森林表现出非凡的恢复能力。"}}}},{"Collocations",QJsonArray{"build resilience（增强韧性）","ecological resilience（生态恢复力）"}}}}}}}}});
+        QJsonObject article{{"Date",QDate::currentDate().toString(Qt::ISODate)},{"Word","resilience"},{"Entry",dailyEntry},{"Why","从生态保护到日常生活，resilience 描述面对变化时恢复与适应的能力。"},{"Source",QJsonObject{{"Source","演示新闻 · Science"},{"Title","Forests show resilience after drought"},{"PublishedAt",QDate::currentDate().toString(Qt::ISODate)},{"Url","https://example.org/science"}}},{"QuoteChinese","森林在干旱之后表现出恢复能力"},{"SummaryVersion",2},{"SummarySentences",QJsonArray{QJsonObject{{"Text","Forests can recover after drought."},{"Chinese","森林能够在干旱之后恢复。"},{"Segments",QJsonArray{QJsonObject{{"Text","Forests "},{"Role","subject"}},QJsonObject{{"Text","can recover "},{"Role","predicate"}},QJsonObject{{"Text","after drought."},{"Role","modifier"}}}}},QJsonObject{{"Text","Protecting biodiversity helps build resilience."},{"Chinese","保护生物多样性有助于增强恢复能力。"}}}}};article.insert("CreatedAt",QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));db.saveDailyArticle(article);
+        MainWindow window(dir.path());window.show();window.resize(720,720);
+        auto *input=window.findChild<QLineEdit*>("queryInput");QTRY_VERIFY(input->isEnabled());input->setText("run");
+        auto *browser=window.findChild<EntryBrowser*>("entryBrowser");QTRY_VERIFY(browser->toPlainText().contains("bookshop"));input->clearFocus();QTest::qWait(150);
+        QVERIFY(window.grab().save(output+"/qt-main.png"));
+        QTest::mouseClick(window.findChild<QPushButton*>("bookTab"),Qt::LeftButton);QTRY_COMPARE(window.findChild<QListWidget*>("wordbook")->count(),12);QTest::qWait(100);QVERIFY(window.grab().save(output+"/qt-words.png"));
+        QTest::mouseClick(window.findChild<QPushButton*>("reviewStart"),Qt::LeftButton);auto *mode=window.findChild<QComboBox*>("reviewMode");QTRY_VERIFY(mode->isEnabled());mode->setCurrentIndex(1);
+        auto *choice=window.findChild<QPushButton*>("reviewChoice0");QTRY_VERIFY(choice->isEnabled());QTest::qWait(150);QVERIFY(window.grab().save(output+"/qt-review.png"));
+        QTest::mouseClick(window.findChild<QPushButton*>("dailyTab"),Qt::LeftButton);auto *daily=window.findChild<EntryBrowser*>("dailyBrowser");QTRY_VERIFY(daily->toPlainText().contains("Forests"));QTRY_VERIFY(window.findChild<QPushButton*>("dailyRetry")->isEnabled());daily->verticalScrollBar()->setValue(0);QTest::qWait(150);QVERIFY(window.grab().save(output+"/qt-daily.png"));window.close();QTRY_VERIFY(!window.isVisible());
+    }catch(const std::exception &e){QFAIL(e.what());}}
     void initTestCase(){
         Q_INIT_RESOURCE(resources);
 #ifdef Q_OS_WIN
