@@ -26,6 +26,8 @@
 #include <QComboBox>
 #include <QSpinBox>
 #include <QStyle>
+#include <QSaveFile>
+#include <QFrame>
 #include <QMenu>
 #include <QShortcut>
 #include <QScreen>
@@ -198,6 +200,9 @@ bool hasChineseGlyphs(const QString &family) {
 MainWindow::MainWindow(QString dataDirectory, QWidget *parent)
     : QMainWindow(parent), settings(loadedSettings(dataDirectory)), database(settings.databasePath(), settings.username()), activeUsername(settings.username()) {
     QDir().mkpath(QFileInfo(database.path()).absolutePath());
+    const auto initialTheme=QDir(settings.directory).filePath("styles.qss");
+    if(!QFile::exists(initialTheme)&&QFile::copy(":/styles.qss",initialTheme))
+        QFile::setPermissions(initialTheme,QFile::permissions(initialTheme)|QFileDevice::WriteOwner|QFileDevice::WriteUser);
     profileLock=std::make_shared<QLockFile>(QFileInfo(database.path()).absolutePath()+"/app.lock");
     profileLock->setStaleLockTime(0);
     if(!profileLock->tryLock(0))throw std::runtime_error("该用户词库正在被另一程序或导入工具使用，请先关闭后重试。");
@@ -238,6 +243,7 @@ MainWindow::MainWindow(QString dataDirectory, QWidget *parent)
 
     configWatcher = new QFileSystemWatcher(this); configWatcher->addPath(settings.directory);
     if (QFile::exists(settings.path)) configWatcher->addPath(settings.path);
+    const auto themePath=QDir(settings.directory).filePath("styles.qss");if(QFile::exists(themePath))configWatcher->addPath(themePath);
     connect(configWatcher, &QFileSystemWatcher::fileChanged, this, [this] { reloadDelay->start(180); });
     connect(configWatcher, &QFileSystemWatcher::directoryChanged, this, [this] { reloadDelay->start(180); });
     connect(reloadDelay, &QTimer::timeout, this, &MainWindow::reloadConfig);
@@ -312,7 +318,7 @@ void MainWindow::createUi() {
     };
     birdToggle = new QPushButton;
     birdToggle->setIcon(parrotToggleIcon()); birdToggle->setIconSize(QSize(24,24));
-    birdToggle->setStyleSheet("QPushButton#birdToggle{background:transparent;border:1px solid transparent;border-radius:5px;padding:2px;} QPushButton#birdToggle:checked{background:#345D58;border-color:#69B99A;} QPushButton#birdToggle:hover{border-color:#B8ADDB;background:#51466B;}");
+
     birdToggle->setObjectName("birdToggle"); birdToggle->setCheckable(true);
     birdToggle->setChecked(settings.data.value("BirdVisible").toBool(true));
     birdToggle->setAccessibleName(QStringLiteral("显示或隐藏鹦鹉"));
@@ -542,17 +548,26 @@ void MainWindow::updateFonts(bool includePhonetic) {
     if(!startupReady)return;
     // Only keys consumed by this UI/HTML renderer belong here. WPF-only keys,
     // compatibility FontName fields and unrelated font files are not loaded.
-    const auto ui=styleValue(settings.data,"font.mainwindow.window.1.fontfamily","Microsoft YaHei");
+    const QString ui="Microsoft YaHei";
     const auto body=styleValue(settings.data,"font.doc.body","Microsoft YaHei");
     QSet<QString> families{ui,body,
         styleValue(settings.data,"font.doc.serif","Georgia")};
+    QFile themeFonts(QDir(settings.directory).filePath("styles.qss"));
+    if(!themeFonts.exists())themeFonts.setFileName(":/styles.qss");
+    if(themeFonts.open(QIODevice::ReadOnly)){
+        auto matches=QRegularExpression("font-family\\s*:\\s*([^;}]+)").globalMatch(QString::fromUtf8(themeFonts.readAll()));
+        while(matches.hasNext())for(auto family:matches.next().captured(1).split(',')){
+            family=family.trimmed();family.remove('\"');family.remove('\'');if(!family.isEmpty())families.insert(family);
+        }
+    }
     if(includePhonetic)families.insert(styleValue(settings.data,"font.doc.phonetic","Segoe UI"));
     QStringList directories{QDir(settings.directory).filePath("fonts")};
     directories.append(QDir(QCoreApplication::applicationDirPath()).filePath("fonts"));
 #ifdef Q_OS_MAC
     directories.append(QDir(QCoreApplication::applicationDirPath()).absoluteFilePath("../Resources/fonts"));
 #endif
-    const auto key=ui+"\n"+body+"\n"+directories.join('\n');
+    auto familyList=families.values();familyList.sort();
+    const auto key=familyList.join('\n')+"\n"+directories.join('\n');
     const bool recheck=fontCoverageKey!=key;
     if(recheck){fontCoverageKey=key;needsChineseFallback=false;}
     if(needsChineseFallback)families.insert("Noto Sans SC");
@@ -595,53 +610,27 @@ void MainWindow::applySettings(bool restoreWindow) {
 #else
     if(windowFlags().testFlag(Qt::WindowStaysOnTopHint)!=pinned){const bool visible=isVisible();setWindowFlag(Qt::WindowStaysOnTopHint,pinned);if(visible)show();}
 #endif
-    if(copy){const bool enabled=settings.data.value("ClipboardLookup").toObject().value("Enabled").toBool(false);copy->setChecked(enabled);copy->setToolTip(enabled?QStringLiteral("关闭剪贴板查词"):QStringLiteral("开启剪贴板查词"));copy->setIcon(vectorIcon("copy",enabled?QColor("#5C4BB7"):QColor("#A6A1B3")));copy->setStyleSheet("QPushButton:checked{background:#DCD3F4;border:1px solid #8A67C1;}");}
+    if(copy){const bool enabled=settings.data.value("ClipboardLookup").toObject().value("Enabled").toBool(false);copy->setChecked(enabled);copy->setToolTip(enabled?QStringLiteral("关闭剪贴板查词"):QStringLiteral("开启剪贴板查词"));copy->setIcon(vectorIcon("copy",enabled?QColor("#5C4BB7"):QColor("#A6A1B3")));}
 
     if(birdToggle)birdToggle->setChecked(settings.data.value("BirdVisible").toBool(true));
     if(birdPet)birdPet->setPetVisible(settings.data.value("BirdVisible").toBool(true));
     updateFonts(!currentEntry.value("Record").toObject().value("Phonetic").toString().isEmpty());
-    auto value=[this](QString key,QString fallback){return styleValue(settings.data,key,fallback);};
-    auto validColor=[&](QString key,QString fallback){QColor c(value(key,fallback));return c.isValid()?c.name():fallback;};
-    const QString purple=validColor("color.c30234d","#30234D"), foreground=validColor("color.c272438","#272438"), backgroundColor=validColor("color.cf5f3fa","#F5F3FA"),accent=validColor("color.c5c4bb7","#5C4BB7");
-    const QString family=AppFonts::resolve(value("font.mainwindow.window.1.fontfamily","Microsoft YaHei"));
-    QFont uiFont(family);uiFont.setPixelSize(qRound(styleNumber(settings.data,"number.mainwindow.window.1.fontsize",14)));uiFont.setStyleStrategy(QFont::PreferAntialias);setFont(uiFont);
-    setStyleSheet(QStringLiteral(
-        "QMainWindow,QWidget#root{background:%1;color:%2;}"
-        "QWidget#titleBar{background:%3;}"
-        "QWidget#titleBar QPushButton{color:white;border:0;background:transparent;font-weight:700;padding:5px;}"
-        "QWidget#titleBar QPushButton:hover{background:#58456F;}"
-        "QWidget#titleBar QPushButton[tab=true]{border-radius:0;min-width:64px;font-size:13pt;border-bottom:2px solid transparent;padding:8px 10px;}"
-        "QWidget#titleBar QPushButton[tab=true]:checked{border-bottom:2px solid #C4B5FD;background:#493564;}"
-        "QWidget#titleBar QPushButton#syncButton{background:transparent;border-radius:5px;min-width:0;padding:2px;}"
-        "QPushButton{border:0;border-radius:5px;padding:4px 8px;background:#EEEAF8;color:%4;}"
-        "QPushButton:hover{background:#E4DDEE;}QPushButton:pressed{background:#D6CDEE;}"
-        "QPushButton:disabled{color:#B9B4C5;background:transparent;}"
-        "QPushButton#queryButton{background:%4;color:white;font-weight:600;}"
-        "QPushButton#deepSeekButton{background:#493564;padding:4px;}"
-        "QPushButton#close:hover{background:#AC3C4A;}"
-        "QLineEdit{background:#F7F5FB;border:1px solid #D8D0E5;border-radius:6px;padding:4px 6px;selection-background-color:#AA96D6;color:%2;}"
-        "QLineEdit:focus{border:1px solid #7866C8;}"
-        "QTextBrowser{background:white;border:1px solid #E4DFEE;border-radius:7px;selection-background-color:#CCDCED;}"
-        "QListWidget{background:white;border:1px solid #E4DFEE;border-radius:7px;outline:none;}"
-        "QListWidget::item{border-radius:5px;background:transparent;}"
-        "QListWidget::item:selected{background:#EDE7FA;}QListWidget::item:hover{background:#F6F3FC;}"
-        "QLabel#notice{border-radius:7px;padding:10px;font-size:11pt;background:#30234D;color:white;}"
-        "QLabel#emptyBook{color:#92899F;background:transparent;}"
-        "QWidget#reviewPage QScrollArea,QWidget#reviewPage QScrollArea>QWidget>QWidget{background:transparent;}"
-        "QLabel#reviewPrompt{font-size:%6px;}"
-        "QTextBrowser#reviewWord{font-size:%5px;font-weight:900;color:%4;}"
-        "QTextBrowser#reviewWord[sentenceQuestion=true]{font-size:%7px;font-weight:600;}"
-        "QComboBox#reviewMode{background:#EEEAF8;color:%4;border:1px solid #D8D0E5;border-radius:5px;padding:4px 8px;}"
-        "QPushButton[reviewChoice=true]{background:white;border:1px solid #D8D0E5;border-radius:8px;}"
-        "QPushButton[reviewChoice=true]:hover{background:#F0EBFA;border-color:%4;}"
-        "QPushButton[reviewChoice=true] QLabel{font-size:%6px;color:%2;background:transparent;}"
-        "QPushButton#reviewUnfamiliar{background:#EEE4D2;color:#805B21;font-weight:700;}"
-        "QToolTip{color:#F8F6FF;background:#40364F;border:1px solid #655776;border-radius:4px;padding:4px 7px;}QMenu{background:white;color:%2;}"
-        "QMenu::item:selected{background:#EDE7FA;}"
-        ).arg(backgroundColor,foreground,purple,accent)
-         .arg(qRound(32 * styleNumber(settings.data,"number.doc.scale",.9)))
-         .arg(qRound(18 * styleNumber(settings.data,"number.doc.scale",.9)))
-         .arg(qRound(23 * styleNumber(settings.data,"number.doc.scale",.9))));
+    QFile theme(QDir(settings.directory).filePath("styles.qss"));
+    QByteArray bytes;
+    if(theme.exists()) {if(theme.open(QIODevice::ReadOnly))bytes=theme.readAll();else bytes=appliedTheme;}
+    else {QFile fallback(":/styles.qss");if(fallback.open(QIODevice::ReadOnly))bytes=fallback.readAll();}
+    appliedTheme=bytes;
+    QString sheet=QString::fromUtf8(bytes);
+    const QRegularExpression familyRule("font-family\\s*:\\s*([^;}]+)");
+    auto matches=familyRule.globalMatch(sheet);QList<QRegularExpressionMatch> fontMatches;while(matches.hasNext())fontMatches.append(matches.next());
+    for(auto it=fontMatches.crbegin();it!=fontMatches.crend();++it){
+        QStringList resolved;for(auto family:it->captured(1).split(',')){
+            family=family.trimmed();family.remove('"');family.remove('\'');resolved.append("\""+AppFonts::resolve(family)+"\"");
+        }
+        sheet.replace(it->capturedStart(1),it->capturedLength(1),resolved.join(','));
+    }
+    setStyleSheet(sheet);
+    updateFonts(!currentEntry.value("Record").toObject().value("Phonetic").toString().isEmpty());
     updateDeepSeek();
     if(dailyPage)dailyPage->configure(database,settings.data);
     if (reviewActive && !review.sentence.isEmpty())
@@ -650,14 +639,14 @@ void MainWindow::applySettings(bool restoreWindow) {
     else showMessage(messageTitle,messageText);
     if(restoreWindow) {
         auto saved=settings.data.value("Window").toObject();
-        int width=qRound(saved.value("Width").toDouble(styleNumber(settings.data,"number.mainwindow.window.1.width",650)));
-        int height=qRound(saved.value("Height").toDouble(styleNumber(settings.data,"number.mainwindow.window.1.height",689)));
+        int width=qRound(saved.value("Width").toDouble(650));
+        int height=qRound(saved.value("Height").toDouble(689));
         QScreen *screen=QGuiApplication::primaryScreen();
         QPoint desired(saved.value("Left").toInt(100),saved.value("Top").toInt(100));
         for(auto *s:QGuiApplication::screens())if(s->availableGeometry().contains(desired)){screen=s;break;}
         QRect area=screen?screen->availableGeometry():QRect(0,0,1920,1080);
-        int minWidth=qMin(area.width(),qRound(styleNumber(settings.data,"number.mainwindow.window.1.minwidth",480)));
-        int minHeight=qMin(area.height(),qRound(styleNumber(settings.data,"number.mainwindow.window.1.minheight",480)));
+        int minWidth=qMin(area.width(),minimumWidth());
+        int minHeight=qMin(area.height(),minimumHeight());
         setMinimumSize(qMax(420,minWidth),qMax(320,minHeight));
         width=qBound(minimumWidth(),width,qMax(minimumWidth(),area.width()));height=qBound(minimumHeight(),height,qMax(minimumHeight(),area.height()));
         int x=qBound(area.left(),desired.x(),qMax(area.left(),area.right()-width+1));int y=qBound(area.top(),desired.y(),qMax(area.top(),area.bottom()-height+1));
@@ -675,10 +664,14 @@ void MainWindow::reloadConfig() {
     if(savingSettings)return;
     auto rearm=[this]{if(QFile::exists(settings.path)&&!configWatcher->files().contains(settings.path))configWatcher->addPath(settings.path);};
     rearm();
+    const auto themePath=QDir(settings.directory).filePath("styles.qss");
+    if(QFile::exists(themePath)&&!configWatcher->files().contains(themePath))configWatcher->addPath(themePath);
+    QFile theme(QFile::exists(themePath)?themePath:QString(":/styles.qss"));
+    const bool themeChanged=theme.open(QIODevice::ReadOnly)&&theme.readAll()!=appliedTheme;
     auto sourceSettings=[](QJsonObject data){QJsonObject result;for(auto key:{"Provider","LibreUrl","ApiKey","ProtectedApiKey","username"})result.insert(key,data.value(key));QJsonObject ai;for(auto key:{"Enabled","ApiKey","Endpoint","Model","TimeoutSeconds","MaxTokens"})ai.insert(key,data.value("DeepSeek").toObject().value(key));result.insert("DeepSeek",ai);return result;};
     const auto oldSource=sourceSettings(settings.data);const bool oldAi=useDeepSeek();
     try {
-        if(!settings.reload())return;
+        if(!settings.reload()&&!themeChanged)return;
         if(settings.databasePath()!=database.path())requestIdentityChange();
         if(oldSource!=sourceSettings(settings.data)){++requestId;emit cancelOnline();query->setText(QStringLiteral("查询"));}
         applySettings(false);
@@ -818,18 +811,6 @@ void MainWindow::writeFavorite(QString word,QString pair,bool saved){
         auto *cancel=confirm.addButton(QStringLiteral("保留收藏"),QMessageBox::RejectRole);
         accept->setObjectName("confirmUnfavorite");
         cancel->setObjectName("keepFavorite");
-        confirm.setStyleSheet(QStringLiteral(
-            "QMessageBox{background:#FAF9FD;}"
-            "QMessageBox QLabel{color:#302A40;}"
-            "QMessageBox QPushButton{min-width:88px;padding:8px 14px;border-radius:6px;font-weight:600;}"
-            "QPushButton#confirmUnfavorite{background:#B94359;color:white;border:2px solid #B94359;}"
-            "QPushButton#confirmUnfavorite:hover{background:#A7354A;border-color:#A7354A;}"
-            "QPushButton#confirmUnfavorite:pressed{background:#8E293C;}"
-            "QPushButton#confirmUnfavorite:focus{border-color:#F2B3BF;}"
-            "QPushButton#keepFavorite{background:#EEEAF5;color:#514368;border:2px solid #D8CFE6;}"
-            "QPushButton#keepFavorite:hover{background:#E3DCEE;}"
-            "QPushButton#keepFavorite:pressed{background:#D7CDE5;}"
-            "QPushButton#keepFavorite:default,QPushButton#keepFavorite:focus{border-color:#8A67C1;}"));
         confirm.setDefaultButton(cancel);confirm.setEscapeButton(cancel);confirm.exec();
         if(confirm.clickedButton()!=accept){if(pages->currentIndex()==1)refreshBook();return;}
         if(pendingClose||favoriteWrites.contains(key))return;
@@ -851,31 +832,23 @@ void MainWindow::refreshBook(){
         if(total==0)offset=0;
         if(total>0&&offset>=total){offset=((total-1)/50)*50;refreshBook();return;}
         book->clear();
-        double wordSize=styleNumber(settings.data,"number.book.word_size",12.6),translationSize=styleNumber(settings.data,"number.book.translation_size",10.8);
-        int wordHeight=qMax(qRound(styleNumber(settings.data,"number.book.word_line_height",15.3)),qRound(wordSize+2));
-        int translationHeight=qMax(qRound(styleNumber(settings.data,"number.book.translation_line_height",13.77)),qRound(translationSize+2));
-        const QString family=AppFonts::resolve(styleValue(settings.data,"font.doc.body","Microsoft YaHei"));
-        auto padding=styleValue(settings.data,"thickness.book.row_padding","8,2").split(',');
-        int left=8,right=8,top=2,bottom=2;
-        if(padding.size()==2){left=right=qBound(0,padding[0].toInt(),30);top=bottom=qBound(0,padding[1].toInt(),30);}
-        else if(padding.size()==4){left=qBound(0,padding[0].toInt(),30);top=qBound(0,padding[1].toInt(),30);right=qBound(0,padding[2].toInt(),30);bottom=qBound(0,padding[3].toInt(),30);}
         int rowNumber=0;
         for(const auto &row:page.rows){
             auto *item=new QListWidgetItem;item->setData(Qt::UserRole,row.id);item->setData(Qt::UserRole+1,row.word);item->setData(Qt::UserRole+2,row.pair);
-            auto *widget=new QWidget;widget->setObjectName("bookRow");widget->setStyleSheet("QWidget#bookRow{background:transparent;}");
-            auto *rowLayout=new QHBoxLayout(widget);rowLayout->setContentsMargins(left,top,right,bottom);rowLayout->setSpacing(5);
-            auto *number=new QLabel(QString::number(++rowNumber));number->setObjectName("bookRowNumber");number->setAlignment(Qt::AlignCenter);number->setFixedSize(26,24);number->setAttribute(Qt::WA_TransparentForMouseEvents);number->setStyleSheet("color:#6A568C;background:#EEE8F6;border-radius:4px;");rowLayout->addWidget(number,0,Qt::AlignVCenter);
+            auto *widget=new QFrame;widget->setObjectName("bookRow");widget->setParent(book->viewport());
+            auto *rowLayout=new QHBoxLayout(widget);rowLayout->setContentsMargins(0,0,0,0);rowLayout->setSpacing(5);
+            auto *number=new QLabel(QString::number(++rowNumber));number->setObjectName("bookRowNumber");number->setAlignment(Qt::AlignCenter);number->setFixedSize(26,24);number->setAttribute(Qt::WA_TransparentForMouseEvents);rowLayout->addWidget(number,0,Qt::AlignVCenter);
             auto *text=new QWidget;auto *textLayout=new QVBoxLayout(text);textLayout->setContentsMargins(0,0,0,0);textLayout->setSpacing(0);
-            auto *word=new QLabel(row.word);word->setTextFormat(Qt::PlainText);word->setMinimumWidth(0);word->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);word->setAttribute(Qt::WA_TransparentForMouseEvents);QFont wf(family);wf.setPixelSize(qRound(wordSize));wf.setWeight(static_cast<QFont::Weight>(qBound(100,qRound(styleNumber(settings.data,"number.book.word_weight",400)),900)));word->setFont(wf);word->setFixedHeight(qMax(wordHeight,QFontMetrics(wf).height()));word->setStyleSheet("color:#34255C;background:transparent;");
-            auto *summary=new QLabel(row.summary);summary->setTextFormat(Qt::PlainText);summary->setMinimumWidth(0);summary->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);summary->setAttribute(Qt::WA_TransparentForMouseEvents);QFont tf(family);tf.setPixelSize(qRound(translationSize));summary->setFont(tf);summary->setFixedHeight(qMax(translationHeight,QFontMetrics(tf).height()));summary->setStyleSheet("color:#777387;background:transparent;");
+            auto *word=new QLabel(row.word);word->setObjectName("bookWord");word->setTextFormat(Qt::PlainText);word->setMinimumWidth(0);word->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);word->setAttribute(Qt::WA_TransparentForMouseEvents);
+            auto *summary=new QLabel(row.summary);summary->setObjectName("bookSummary");summary->setTextFormat(Qt::PlainText);summary->setMinimumWidth(0);summary->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);summary->setAttribute(Qt::WA_TransparentForMouseEvents);
             textLayout->addWidget(word);textLayout->addWidget(summary);text->setAttribute(Qt::WA_TransparentForMouseEvents);rowLayout->addWidget(text,1);
             auto *sources=new QWidget;auto *sourceLayout=new QHBoxLayout(sources);sourceLayout->setContentsMargins(0,0,0,0);sourceLayout->setSpacing(5);
             if(row.hasAi){auto *icon=new QLabel;icon->setObjectName("aiSource");icon->setPixmap(vectorIcon("whale",QColor("#4D6BFE"),18).pixmap(18,18));icon->setFixedSize(18,24);icon->setAlignment(Qt::AlignCenter);icon->setAccessibleName(QStringLiteral("有 DeepSeek 释义"));sourceLayout->addWidget(icon,0,Qt::AlignVCenter);}
             if(row.hasOnline){auto *icon=new QLabel;icon->setObjectName("onlineSource");icon->setPixmap(vectorIcon("online",QColor("#8E83A7"),16).pixmap(16,16));icon->setFixedSize(18,24);icon->setAlignment(Qt::AlignCenter);icon->setAccessibleName(QStringLiteral("有在线词典释义"));sourceLayout->addWidget(icon,0,Qt::AlignVCenter);}
             sources->setAttribute(Qt::WA_TransparentForMouseEvents);rowLayout->addWidget(sources,0,Qt::AlignVCenter);
-            auto *save=new QPushButton;save->setObjectName("rowFavorite");save->setProperty("wordId",row.id);save->setIcon(vectorIcon(row.favorite?"star-filled":"star",QColor("#8A67C1"),18));save->setIconSize(QSize(18,18));save->setFixedSize(26,26);save->setStyleSheet("QPushButton{background:transparent;padding:0;}QPushButton:hover{background:#E8DFF4;}");save->setToolTip(row.favorite?QStringLiteral("取消收藏"):QStringLiteral("收藏"));save->setAccessibleName(row.favorite?QStringLiteral("取消收藏 ")+row.word:QStringLiteral("收藏 ")+row.word);rowLayout->addWidget(save,0,Qt::AlignVCenter);
+            auto *save=new QPushButton;save->setObjectName("rowFavorite");save->setProperty("wordId",row.id);save->setIcon(vectorIcon(row.favorite?"star-filled":"star",QColor("#8A67C1"),18));save->setIconSize(QSize(18,18));save->setFixedSize(26,26);save->setToolTip(row.favorite?QStringLiteral("取消收藏"):QStringLiteral("收藏"));save->setAccessibleName(row.favorite?QStringLiteral("取消收藏 ")+row.word:QStringLiteral("收藏 ")+row.word);rowLayout->addWidget(save,0,Qt::AlignVCenter);
             connect(save,&QPushButton::clicked,this,[this,row,save]{save->setEnabled(false);setRowFavorite(row);});
-            item->setSizeHint(QSize(0,qMax(26,word->height()+summary->height())+top+bottom));book->addItem(item);book->setItemWidget(item,widget);
+            widget->ensurePolished();word->ensurePolished();summary->ensurePolished();item->setSizeHint(widget->sizeHint());book->addItem(item);book->setItemWidget(item,widget);
         }
         const int count=qMax(1,(total+49)/50);{QSignalBlocker blocker(pageJump);pageJump->setRange(1,count);pageJump->setValue(offset/50+1);}pageLabel->setText(QString("/ %1 · %2").arg(count).arg(total));previous->setEnabled(offset>0);next->setEnabled(offset+50<total);
         emptyBook->setText(filter->text().isEmpty()?(QStringLiteral("暂无收藏")):QStringLiteral("没有匹配的单词"));emptyBook->setGeometry(book->rect());emptyBook->setVisible(page.rows.isEmpty());emptyBook->raise();
@@ -931,7 +904,7 @@ void MainWindow::nextReview() {
     reviewPrompt->setVisible(!sentenceMode);
     for (auto *choice : reviewChoices) {
         choice->hide();
-        choice->setStyleSheet({});
+        choice->setProperty("answerState",QString());choice->style()->unpolish(choice);choice->style()->polish(choice);
     }
     auto db = database;
     background(this, [db,sentenceMode] { return db.reviewQuestion(sentenceMode); }, [this,revision](ReviewQuestion question) {
@@ -1011,15 +984,10 @@ void MainWindow::chooseReviewAnswer(int selected) {
             choice->findChild<QLabel *>("reviewChoiceMeaning")->show();
             choice->setAccessibleName(text);
         }
-        if (i == review.correctIndex) {
-            choice->setStyleSheet(QStringLiteral(
-                "QPushButton[reviewChoice=true]{background:#E7F4EB;border:2px solid #3F8D59;}"
-                "QLabel{color:#245E37;}"));
-        } else if (i == selected) {
-            choice->setStyleSheet(QStringLiteral(
-                "QPushButton[reviewChoice=true]{background:#FCE9ED;border:2px solid #B94D64;}"
-                "QLabel{color:#8F2941;}"));
-        }
+        choice->setProperty("answerState",i==review.correctIndex ? "correct" : i==selected ? "wrong" : "");
+        choice->style()->unpolish(choice);choice->style()->polish(choice);
+        for(auto *label:choice->findChildren<QLabel*>()){label->style()->unpolish(label);label->style()->polish(label);}
+        choice->update();
     }
     saveReviewAnswer();
 }
@@ -1060,7 +1028,7 @@ void MainWindow::saveReviewAnswer() {
 void MainWindow::dirty(){if(!syncing)syncIconState(sync,QStringLiteral("待同步"));++dirtyGeneration;if(!firstDirtyAt)firstDirtyAt=QDateTime::currentMSecsSinceEpoch();}
 void MainWindow::writeFinished(){pendingWrites=qMax(0,pendingWrites-1);if(pendingClose&&pendingWrites==0)QTimer::singleShot(0,this,[this]{close();});}
 void MainWindow::toast(const QString &message,bool error){
-    notice->setText(message);notice->setStyleSheet(QString("QLabel#notice{background:%1;color:white;border-radius:7px;padding:10px;font-size:11pt;}").arg(error?"#9E3948":"#30234D"));
+    notice->setText(message);notice->setProperty("error",error);notice->style()->unpolish(notice);notice->style()->polish(notice);
     int w=qMin(width()-32,470);notice->setFixedWidth(w);notice->adjustSize();notice->move((width()-w)/2,48);notice->show();notice->raise();noticeTimer->start();
 }
 void MainWindow::runSync(bool pullOnly){
@@ -1097,9 +1065,23 @@ void MainWindow::adjustTypography(double fontDelta,double lineDelta){
     const double oldScale=styleNumber(settings.data,"number.doc.scale",.9),newScale=qBound(.65,oldScale+fontDelta,2.2);
     const double oldLeading=styleNumber(settings.data,"number.doc.leading_scale",.85),newLeading=qBound(.65,oldLeading+lineDelta,2.2);
     setStyle("number.doc.scale",newScale);setStyle("number.doc.leading_scale",newLeading);
-    for(const auto &key:QStringList{"number.book.word_size","number.book.translation_size","number.book.word_line_height","number.book.translation_line_height"}){
-        bool height=key.contains("line_height");double fallback=key.contains("translation")?(height?13.77:10.8):(height?15.3:12.6);
-        double ratio=fontDelta!=0?newScale/oldScale:(height?newLeading/oldLeading:1.);setStyle(key,qBound(6.,styleNumber(settings.data,key,fallback)*ratio,72.));
+    QFile inputTheme(QDir(settings.directory).filePath("styles.qss"));
+    if(inputTheme.open(QIODevice::ReadOnly)){
+        QString sheet=QString::fromUtf8(inputTheme.readAll());inputTheme.close();
+        const QRegularExpression rule("(QLabel#book(?:Word|Summary)\\s*\\{)([^}]*)(\\})");
+        auto rules=rule.globalMatch(sheet);QList<QRegularExpressionMatch> matches;while(rules.hasNext())matches.append(rules.next());
+        for(auto it=matches.crbegin();it!=matches.crend();++it){
+            QString body=it->captured(2);const QRegularExpression metric("(font-size|min-height)\\s*:\\s*([0-9.]+)px");
+            auto values=metric.globalMatch(body);QList<QRegularExpressionMatch> positions;while(values.hasNext())positions.append(values.next());
+            for(auto value=positions.crbegin();value!=positions.crend();++value){
+                const bool height=value->captured(1)=="min-height";
+                const double ratio=fontDelta!=0?newScale/oldScale:(height?newLeading/oldLeading:1.);
+                body.replace(value->capturedStart(2),value->capturedLength(2),QString::number(qBound(6.,value->captured(2).toDouble()*ratio,72.),'f',3));
+            }
+            sheet.replace(it->capturedStart(2),it->capturedLength(2),body);
+        }
+        QSaveFile output(inputTheme.fileName());const auto bytes=sheet.toUtf8();
+        if(!output.open(QIODevice::WriteOnly)||output.write(bytes)!=bytes.size()||!output.commit()){toast(QStringLiteral("无法保存 styles.qss"),true);return;}
     }
     try{settings.save();}catch(const std::exception &e){toast(QString::fromUtf8(e.what()),true);}applySettings(false);
 }

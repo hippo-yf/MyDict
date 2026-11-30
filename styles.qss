@@ -1,0 +1,440 @@
+/*
+ * 拾词 MyDict · 窗口样式
+ *
+ * 使用方法：修改后保存，程序自动刷新；本地编译不会覆盖已有的 bin/styles.qss。
+ * 查找方法：搜索下方 01–10 分组，或搜索控件名称，如 bookSummary。
+ *
+ * 常用属性：font-family 字体；font-size 字号；color 文字颜色；background 背景。
+ * 字重：400 常规 / 600 半粗 / 700 粗体 / 900 特粗。
+ * 尺寸：通常使用 px；保留 pt 的属性为点单位。
+ * padding：两个值为上下、左右；四个值为上、右、下、左。
+ * 状态：:hover 悬停；:pressed 按下；:checked 开启；:disabled 禁用。
+ *
+ * 单词本字号和行高快捷键会直接更新本文件对应属性。
+ * 释义正文的中文字体、语法配色与段落行距仍由 settings.json 的 Styles 控制。
+ * 本文件不使用 CSS 变量或 JSON 占位符。
+ */
+
+/* ==========================================================================
+ * 01 · 全局字体与窗口
+ * 界面中文字体改 QWidget 的 font-family；窗口最小尺寸使用 min-width / min-height。
+ * ========================================================================== */
+
+/* 全局界面字体；单词本、词性标签可在各自分组单独覆盖。 */
+QWidget {
+    font-family: "Microsoft YaHei";
+    font-size: 14px;
+}
+
+QMainWindow#MyDictWindow {
+    min-width: 480px;
+    min-height: 480px;
+}
+
+QMainWindow,
+QWidget#root {
+    background: #F5F3FA;
+    color: #272438;
+}
+
+/* ==========================================================================
+ * 02 · 通用按钮
+ * 默认、悬停、按下、禁用状态；具体按钮的规则会覆盖这些默认值。
+ * ========================================================================== */
+
+QPushButton {
+    border: 0;
+    border-radius: 5px;
+    padding: 4px 8px;
+    background: #EEEAF8;
+    color: #5C4BB7;
+}
+
+QPushButton:hover {
+    background: #E4DDEE;
+}
+
+QPushButton:pressed {
+    background: #D6CDEE;
+}
+
+QPushButton:disabled {
+    color: #B9B4C5;
+    background: transparent;
+}
+
+/* ==========================================================================
+ * 03 · 顶部栏与导航
+ * 查词 / 单词本 / 今日词汇标签，以及同步、鹦鹉、关闭按钮。
+ * ========================================================================== */
+
+QWidget#titleBar {
+    background: #30234D;
+}
+
+QWidget#titleBar QPushButton {
+    color: white;
+    border: 0;
+    background: transparent;
+    font-weight: 700;
+    padding: 5px;
+}
+
+QWidget#titleBar QPushButton:hover {
+    background: #58456F;
+}
+
+QWidget#titleBar QPushButton[tab=true] {
+    border-radius: 0;
+    min-width: 64px;
+    font-size: 13pt;
+    border-bottom: 2px solid transparent;
+    padding: 8px 10px;
+}
+
+QWidget#titleBar QPushButton[tab=true]:checked {
+    border-bottom: 2px solid #C4B5FD;
+    background: #493564;
+}
+
+QWidget#titleBar QPushButton#syncButton {
+    background: transparent;
+    border-radius: 5px;
+    min-width: 0;
+    padding: 2px;
+}
+
+QPushButton#close:hover {
+    background: #AC3C4A;
+}
+
+QPushButton#birdToggle {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    padding: 2px;
+}
+
+QPushButton#birdToggle:checked {
+    background: #345D58;
+    border-color: #69B99A;
+}
+
+QPushButton#birdToggle:hover {
+    border-color: #B8ADDB;
+    background: #51466B;
+}
+
+/* ==========================================================================
+ * 04 · 查词工具栏与输入框
+ * 查询按钮、DeepSeek、剪贴板查词；:focus 表示输入焦点。
+ * ========================================================================== */
+
+QPushButton#queryButton {
+    background: #5C4BB7;
+    color: white;
+    font-weight: 600;
+}
+
+QPushButton#deepSeekButton {
+    background: #493564;
+    padding: 4px;
+}
+
+QLineEdit {
+    background: #F7F5FB;
+    border: 1px solid #D8D0E5;
+    border-radius: 6px;
+    padding: 4px 6px;
+    selection-background-color: #AA96D6;
+    color: #272438;
+}
+
+QLineEdit:focus {
+    border: 1px solid #7866C8;
+}
+
+QPushButton#clipboardLookupButton:checked {
+    background: #DCD3F4;
+    border: 1px solid #8A67C1;
+}
+
+/* ==========================================================================
+ * 05 · 词性标签
+ * 字体、字号、字重、圆角与内边距；[active=true] 为选中状态。
+ * ========================================================================== */
+
+/* 词性标签的默认外观；文字基线仍由程序统一对齐。 */
+QLabel#partOfSpeechLabel {
+    font-family: "Microsoft YaHei";
+    font-size: 14px;
+    font-weight: 900;
+    color: #315E35;
+    background: #DCEED9;
+    border-radius: 8px;
+    padding: 6px 10px;
+}
+
+QLabel#partOfSpeechLabel:hover {
+    background: #C3E2BD;
+}
+
+QLabel#partOfSpeechLabel[active=true] {
+    color: white;
+    background: #4E8848;
+}
+
+QLabel#partOfSpeechLabel[active=true]:hover {
+    background: #3D7038;
+}
+
+/* ==========================================================================
+ * 06 · 内容框
+ * 只控制查词和今日词汇的外框；正文 HTML 排版仍在 settings.json 中设置。
+ * ========================================================================== */
+
+QTextBrowser {
+    background: white;
+    border: 1px solid #E4DFEE;
+    border-radius: 7px;
+    selection-background-color: #CCDCED;
+}
+
+/* ==========================================================================
+ * 07 · 单词本
+ * 英文词头 bookWord，中文摘要 bookSummary，序号 bookRowNumber，收藏 rowFavorite。
+ * ========================================================================== */
+
+QListWidget {
+    background: white;
+    border: 1px solid #E4DFEE;
+    border-radius: 7px;
+    outline: none;
+}
+
+QListWidget::item {
+    border-radius: 5px;
+    background: transparent;
+}
+
+QListWidget::item:selected {
+    background: #EDE7FA;
+}
+
+QListWidget::item:hover {
+    background: #F6F3FC;
+}
+
+QLabel#emptyBook {
+    color: #92899F;
+    background: transparent;
+}
+
+/* 整条单词的内边距；四个值依次为上、右、下、左。 */
+QFrame#bookRow {
+    padding: 2px 8px;
+    background: transparent;
+}
+
+QLabel#bookRowNumber {
+    color: #6A568C;
+    background: #EEE8F6;
+    border-radius: 4px;
+}
+
+/* 英文单词：font-size 字号；font-weight 字重；min-height 最小行高。 */
+QLabel#bookWord {
+    font-family: "Microsoft YaHei";
+    font-size: 13px;
+    font-weight: 400;
+    min-height: 14px;
+    color: #34255C;
+    background: transparent;
+}
+
+/* 中文摘要：可独立设置字体、字号和最小行高。 */
+QLabel#bookSummary {
+    font-family: "Microsoft YaHei";
+    font-size: 11px;
+    min-height: 12px;
+    color: #777387;
+    background: transparent;
+}
+
+QPushButton#rowFavorite {
+    background: transparent;
+    padding: 0;
+}
+
+QPushButton#rowFavorite:hover {
+    background: #E8DFF4;
+}
+
+/* ==========================================================================
+ * 08 · 复习
+ * 题目、选项和答题反馈；correct 为正确答案，wrong 为所选错误答案。
+ * ========================================================================== */
+
+QWidget#reviewPage QScrollArea,
+QWidget#reviewPage QScrollArea>QWidget>QWidget {
+    background: transparent;
+}
+
+QLabel#reviewPrompt {
+    font-size: 16px;
+}
+
+/* 释义选择模式的题目；选词填空模式由下方 sentenceQuestion 规则覆盖。 */
+QTextBrowser#reviewWord {
+    font-size: 29px;
+    font-weight: 900;
+    color: #5C4BB7;
+    background: transparent;
+    border: 0;
+}
+
+QTextBrowser#reviewWord[sentenceQuestion=true] {
+    font-size: 21px;
+    font-weight: 600;
+}
+
+QComboBox#reviewMode {
+    background: #EEEAF8;
+    color: #5C4BB7;
+    border: 1px solid #D8D0E5;
+    border-radius: 5px;
+    padding: 4px 8px;
+}
+
+QPushButton[reviewChoice=true] {
+    background: white;
+    border: 1px solid #D8D0E5;
+    border-radius: 8px;
+}
+
+QPushButton[reviewChoice=true]:hover {
+    background: #F0EBFA;
+    border-color: #5C4BB7;
+}
+
+QPushButton[reviewChoice=true] QLabel {
+    font-size: 16px;
+    color: #272438;
+    background: transparent;
+}
+
+QPushButton#reviewUnfamiliar {
+    background: #EEE4D2;
+    color: #805B21;
+    font-weight: 700;
+}
+
+QPushButton[reviewChoice=true][answerState="correct"] {
+    background: #E7F4EB;
+    border: 2px solid #3F8D59;
+}
+
+QPushButton[answerState="correct"] QLabel {
+    color: #245E37;
+}
+
+QPushButton[reviewChoice=true][answerState="wrong"] {
+    background: #FCE9ED;
+    border: 2px solid #B94D64;
+}
+
+QPushButton[answerState="wrong"] QLabel {
+    color: #8F2941;
+}
+
+/* ==========================================================================
+ * 09 · 提示与菜单
+ * 普通提示、错误提示、鼠标悬停提示和菜单选中效果。
+ * ========================================================================== */
+
+QLabel#notice {
+    border-radius: 7px;
+    padding: 10px;
+    font-size: 11pt;
+    background: #30234D;
+    color: white;
+}
+
+QToolTip {
+    color: #F8F6FF;
+    background: #40364F;
+    border: 1px solid #655776;
+    border-radius: 4px;
+    padding: 4px 7px;
+}
+
+QMenu {
+    background: white;
+    color: #272438;
+}
+
+QMenu::item:selected {
+    background: #EDE7FA;
+}
+
+QLabel#notice[error=true] {
+    background: #9E3948;
+}
+
+/* ==========================================================================
+ * 10 · 确认对话框
+ * 取消收藏与保留收藏按钮；:default / :focus 表示默认按钮或键盘焦点。
+ * ========================================================================== */
+
+QMessageBox {
+    background: #FAF9FD;
+}
+
+QMessageBox QLabel {
+    color: #302A40;
+}
+
+QMessageBox QPushButton {
+    min-width: 88px;
+    padding: 8px 14px;
+    border-radius: 6px;
+    font-weight: 600;
+}
+
+QPushButton#confirmUnfavorite {
+    background: #B94359;
+    color: white;
+    border: 2px solid #B94359;
+}
+
+QPushButton#confirmUnfavorite:hover {
+    background: #A7354A;
+    border-color: #A7354A;
+}
+
+QPushButton#confirmUnfavorite:pressed {
+    background: #8E293C;
+}
+
+QPushButton#confirmUnfavorite:focus {
+    border-color: #F2B3BF;
+}
+
+QPushButton#keepFavorite {
+    background: #EEEAF5;
+    color: #514368;
+    border: 2px solid #D8CFE6;
+}
+
+QPushButton#keepFavorite:hover {
+    background: #E3DCEE;
+}
+
+QPushButton#keepFavorite:pressed {
+    background: #D7CDE5;
+}
+
+QPushButton#keepFavorite:default,
+QPushButton#keepFavorite:focus {
+    border-color: #8A67C1;
+}

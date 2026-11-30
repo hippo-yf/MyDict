@@ -183,7 +183,7 @@ public:
                 const auto label=part=="All"?part:englishPart(part);
                 const auto href=escape(QString::fromLatin1(QUrl::toPercentEncoding(part=="All"?QString():part)));
                 out += "<td bgcolor=\""+QString(active?"#4E8848":"#DCEED9")+"\">";
-                out += "<a style=\"font-family:'"+font("font.mainwindow.window.1.fontfamily","Microsoft YaHei")+"';font-size:"+QString::number(18*scale)+"px;font-weight:900;text-decoration:none;color:"+(active?"#FFFFFF":"#315E35")+"\" href=\"pos:"+href+"\">&nbsp;"+escape(label)+"&nbsp;</a></td>";
+                out += "<a style=\"text-decoration:none\" href=\"pos:"+href+"\">&nbsp;"+escape(label)+"&nbsp;</a></td>";
             }
             out += "</tr></table>";
         }
@@ -351,7 +351,7 @@ void EntryBrowser::setHtml(const QString &html) {
             const auto match=links.next();auto *label=new PartOfSpeechLabel(partBar);label->setObjectName("partOfSpeechLabel");
             QString text=match.captured(4);text.replace("&nbsp;"," ");label->setText(text.trimmed());label->setTextFormat(Qt::PlainText);
             label->setAlignment(Qt::AlignCenter);label->setCursor(Qt::PointingHandCursor);label->setProperty("partHref",match.captured(3));
-            label->setStyleSheet("QLabel {"+match.captured(2)+";background-color:"+match.captured(1)+";border-radius:8px;padding:6px 10px;} QLabel:hover {background-color:"+QString(match.captured(1)=="#4E8848"?"#3D7038":"#C3E2BD")+";} ");
+            label->setProperty("active",match.captured(1)=="#4E8848");
             label->ensurePolished();
             rowBounds=rowBounds.united(QFontMetricsF(label->font()).tightBoundingRect(label->text()));
             labelHeight=qMax(labelHeight,label->sizeHint().height());labels.append(label);
@@ -437,7 +437,6 @@ bool EntryBrowser::viewportEvent(QEvent *event) { if (event->type() == QEvent::T
 ReviewBrowser::ReviewBrowser(QWidget *parent):EntryBrowser(parent){
     setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    setStyleSheet("background:transparent;border:0;");
     connect(document(),&QTextDocument::contentsChanged,this,[this]{fitHeight();});
 }
 void ReviewBrowser::fitHeight(){document()->setTextWidth(viewport()->width());const int height=qMax(62,int(document()->size().height()+8));if(height!=this->height())setFixedHeight(height);}

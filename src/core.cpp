@@ -136,11 +136,6 @@ void validateSettings(QJsonObject &data) {
     auto delay = data.value(QStringLiteral("DelayMs"));
     if (!delay.isDouble() || delay.toInt() < 300 || delay.toInt() > 3000)
         fail(QStringLiteral("查询延迟 DelayMs 范围为 300–3000 毫秒。"));
-    auto fontSize = data.value(QStringLiteral("FontSize"));
-    if (!fontSize.isDouble() || fontSize.toDouble() < 12 || fontSize.toDouble() > 28)
-        fail(QStringLiteral("旧版兼容字号 FontSize 范围为 12–28。"));
-    if (data.value(QStringLiteral("FontName")).toString().trimmed().isEmpty())
-        fail(QStringLiteral("FontName 不能为空。"));
     QString provider = data.value(QStringLiteral("Provider")).toString();
     if (provider != QStringLiteral("MyMemory") && provider != QStringLiteral("LibreTranslate"))
         fail(QStringLiteral("Provider 必须为 MyMemory 或 LibreTranslate。"));
@@ -463,7 +458,7 @@ static QJsonObject unpackSettings(QJsonObject object);
 QJsonObject defaultSettings() {
     QJsonObject ai{{QStringLiteral("Enabled"), false}, {QStringLiteral("ApiKey"), QStringLiteral("")}, {QStringLiteral("Endpoint"), QStringLiteral("https://api.deepseek.com/chat/completions")}, {QStringLiteral("Model"), QStringLiteral("deepseek-flash")}, {QStringLiteral("TimeoutSeconds"), 90}, {QStringLiteral("MaxTokens"), 8192}};
     QJsonObject sync{{QStringLiteral("Enabled"), true}, {QStringLiteral("Repository"), QStringLiteral("git@gitee.com:hippo-yf/MyDict-Cache.git")}, {QStringLiteral("PrivateKeyPath"), QStringLiteral("")}, {QStringLiteral("KnownHostsPath"), QStringLiteral("")}, {QStringLiteral("DeviceId"), QStringLiteral("")}};
-    QJsonObject result{{QStringLiteral("username"), QStringLiteral("")}, {QStringLiteral("DeepSeek"), ai}, {QStringLiteral("CacheSync"), sync}, {QStringLiteral("FontName"), QStringLiteral("Microsoft YaHei")}, {QStringLiteral("FontSize"), 14}, {QStringLiteral("DefinitionFontName"), QStringLiteral("Georgia")}, {QStringLiteral("DelayMs"), 650}, {QStringLiteral("Provider"), QStringLiteral("MyMemory")}, {QStringLiteral("LibreUrl"), QStringLiteral("https://libretranslate.com/translate")}, {QStringLiteral("ApiKey"), QStringLiteral("")}, {QStringLiteral("ProtectedApiKey"), QJsonValue::Null}, {QStringLiteral("ShowExamples"), true}, {QStringLiteral("ShowDerived"), true}, {QStringLiteral("Window"), QJsonValue::Null}, {QStringLiteral("Styles"), QJsonObject()}, {QStringLiteral("_配置版本"), 3}};
+    QJsonObject result{{QStringLiteral("username"), QStringLiteral("")}, {QStringLiteral("DeepSeek"), ai}, {QStringLiteral("CacheSync"), sync}, {QStringLiteral("DelayMs"), 650}, {QStringLiteral("Provider"), QStringLiteral("MyMemory")}, {QStringLiteral("LibreUrl"), QStringLiteral("https://libretranslate.com/translate")}, {QStringLiteral("ApiKey"), QStringLiteral("")}, {QStringLiteral("ProtectedApiKey"), QJsonValue::Null}, {QStringLiteral("ShowExamples"), true}, {QStringLiteral("ShowDerived"), true}, {QStringLiteral("Window"), QJsonValue::Null}, {QStringLiteral("Styles"), QJsonObject()}, {QStringLiteral("_配置版本"), 3}};
     result.insert("DailyWord",QJsonObject{{"ShowImage",true},{"Enabled",true},{"TimeZone","Asia/Shanghai"},{"Difficulty","中等"},{"MaxRequestsPerDay",2},{"RepeatDays",90},{"Model",""},
         {"Feeds",QJsonArray{QJsonObject{{"Topic","科学"},{"Name","The Guardian · Science"},{"Url","https://www.theguardian.com/science/rss"}},QJsonObject{{"Topic","新闻"},{"Name","The Guardian · World"},{"Url","https://www.theguardian.com/world/rss"}},QJsonObject{{"Topic","社会"},{"Name","The Guardian · Society"},{"Url","https://www.theguardian.com/society/rss"}}}}});
 
@@ -485,6 +480,7 @@ static QJsonObject unpackSettings(QJsonObject object){
 }
 static QByteArray orderedSettings(const QJsonObject &data,const QByteArray &previous){
     QJsonObject root=data;
+    for(auto key:{"FontName","FontSize","DefinitionFontName"}){root.remove(key);root.remove(QString::fromLatin1(key)+QStringLiteral("_说明"));}
     const QList<QPair<QString,QStringList>> groups={
         {"01_基本设置",{"username","FontName","FontSize","DefinitionFontName"}},
         {"02_查询设置",{"DelayMs","Provider","LibreUrl","ApiKey","ProtectedApiKey","ShowExamples","ShowDerived"}},

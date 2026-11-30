@@ -1,13 +1,7 @@
 {
   "01_基本设置": {
     "username": "",
-    "username_说明": "词库共享身份：同一个人在各平台和 C#/Qt 客户端填写同一值，不同人填写不同值。留空只生成本机身份，不会自动识别为跨设备同一用户。不要直接把共享示例中的占位值当作所有人的默认值。",
-    "FontName": "Microsoft YaHei",
-    "FontName_说明": "旧版界面字体兼容字段；当前显示字体请在 Styles 中修改。",
-    "FontSize": 14,
-    "FontSize_说明": "旧版字号兼容字段，保留范围 12–28；当前显示字号由 Styles 决定。",
-    "DefinitionFontName": "Georgia",
-    "DefinitionFontName_说明": "旧版英文释义字体兼容字段；当前使用 Styles 中的 font.doc.serif。"
+    "username_说明": "词库共享身份：同一个人在各平台和 C#/Qt 客户端填写同一值，不同人填写不同值。留空只生成本机身份，不会自动识别为跨设备同一用户。不要直接把共享示例中的占位值当作所有人的默认值。"
   },
   "02_查询设置": {
     "DelayMs": 650,
@@ -42,20 +36,6 @@
     "DeviceId_说明": "每台设备单独生成并保持不变的随机种子，用来派生设备快照文件名；留空会自动生成。只在新设备首次设置时留空，不要复制其他设备已生成的 DeviceId，也不要在每次启动时重置。"
   },
   "Styles": {
-    "02_单词本": {
-      "number.book.word_size": "12.600",
-      "number.book.word_size_说明": "单词本词头字号。",
-      "number.book.word_weight": "400",
-      "number.book.word_weight_说明": "单词本英文单词字重：400 为 Regular，600 为 DemiBold，700 为 Bold；范围 100–900。",
-      "number.book.translation_size": "10.800",
-      "number.book.translation_size_说明": "单词本中文翻译字号。",
-      "thickness.book.row_padding": "8,2",
-      "thickness.book.row_padding_说明": "单词本条目内边距；两个值表示水平、垂直，四个值为左、上、右、下。",
-      "number.book.translation_line_height": "12.150",
-      "number.book.translation_line_height_说明": "样式数值：number.book.translation_line_height。",
-      "number.book.word_line_height": "13.500",
-      "number.book.word_line_height_说明": "样式数值：number.book.word_line_height。"
-    },
     "03_词条与释义": {
       "font.doc.body": "Microsoft YaHei",
       "font.doc.body_说明": "中文释义及辅助正文使用的系统字体名称。",

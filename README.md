@@ -28,6 +28,8 @@ Windows 解压后运行 `bin/MyDictQt.exe`，Linux 解压后运行顶层 `MyDict
 
 ## 编译和程序
 
+界面外观可编辑设置目录中的 `styles.qss`，保存后自动刷新；功能及释义排版保留在 `settings.json`。选择器、示例和兼容规则见 [样式配置说明](docs/STYLING.md)。本地编译不会覆盖已有的个人 QSS 文件。
+
 | 平台 | 架构 | 本次验证 |
 | --- | --- | --- |
 | Windows 10/11 | x64 | VS2022 + Conda Qt6 本机编译、离线测试、脱离 Conda 启动验证 |

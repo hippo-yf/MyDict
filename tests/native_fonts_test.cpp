@@ -10,6 +10,7 @@
 #include <QFileInfo>
 #include <QFontInfo>
 #include <QLabel>
+#include <QRegularExpression>
 #include <QFontDatabase>
 #include <QGlyphRun>
 #include <QImage>
@@ -56,6 +57,14 @@ QString sourceNameHash(const QString &path) {
     return {};
 }
 void putFont(Settings &settings,const QString &key,const QString &family) {
+    if(key=="font.mainwindow.window.1.fontfamily"){
+        QFile input(QDir(settings.directory).filePath("styles.qss"));if(!input.exists())input.setFileName(":/styles.qss");
+        if(!input.open(QIODevice::ReadOnly))return;QString sheet=QString::fromUtf8(input.readAll());input.close();
+        sheet.remove(QRegularExpression("/\\* native font fixture \\*/[^\\n]*"));
+        sheet+="\n/* native font fixture */ QWidget {font-family:'"+family+"';}\n";
+        QFile output(QDir(settings.directory).filePath("styles.qss"));if(output.open(QIODevice::WriteOnly|QIODevice::Truncate))output.write(sheet.toUtf8());
+        return;
+    }
     auto styles=settings.data.value("Styles").toObject();bool found=false;
     if(styles.contains(key)){styles.insert(key,family);found=true;}
     else for(auto i=styles.begin();i!=styles.end();++i) {

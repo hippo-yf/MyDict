@@ -26,6 +26,9 @@ function Copy-Changed([string]$Source, [string]$Relative) {
     $script:updated++
 }
 # Deploy only application-owned files. Never mirror/delete or overwrite personal data.
+if (!(Test-Path -LiteralPath (Join-Path $targetPath 'styles.qss'))) {
+    Copy-Changed (Join-Path $projectRoot 'styles.qss') 'styles.qss'
+}
 if (Test-Path -LiteralPath $runtimePath) {
     foreach ($file in Get-ChildItem -LiteralPath $runtimePath -File -Recurse) {
         $relative = $file.FullName.Substring($runtimePath.Length + 1)

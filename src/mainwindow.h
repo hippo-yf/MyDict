@@ -55,6 +55,7 @@ private:
     QJsonObject currentEntry;
     QString messageTitle, messageText;
     QString fontCoverageKey;
+    QByteArray appliedTheme;
     bool needsChineseFallback = false;
     QString selectedPart;
     ReviewQuestion review;

@@ -113,6 +113,37 @@ private:
             {"Record",QJsonObject{{"Word","run"},{"Phonetic","/rʌn/"},{"Derived","runner 跑步者"},{"Forms",QJsonObject{{"ThirdPerson","runs"},{"PresentParticiple","running"},{"Past","ran"},{"PastParticiple","run"}}},{"Meanings",QJsonArray{QJsonObject{{"PartOfSpeech","verb"},{"Senses",QJsonArray{sense}}}}}}}};
     }
 private slots:
+    void bookThemeTypography(){
+        QTemporaryDir dir;Settings config(dir.path());offlineSettings(config,"book-theme",true);
+        Database db(config.databasePath(),config.username());db.initialize();db.saveFavorite(entry());
+        MainWindow window(dir.path());window.show();QTRY_VERIFY(window.findChild<QLineEdit*>("queryInput")->isEnabled());
+        QFile theme(dir.filePath("styles.qss"));QVERIFY(theme.open(QIODevice::Append));
+        theme.write("\nQLabel#bookWord {font-size:16px;min-height:22px;font-weight:700;}\nQLabel#bookSummary {font-size:14px;min-height:20px;}\nQFrame#bookRow {padding:3px 9px;}\n");theme.close();
+        QTest::mouseClick(window.findChild<QPushButton*>("bookTab"),Qt::LeftButton);
+        QTRY_VERIFY(window.findChild<QLabel*>("bookWord"));
+        QTRY_COMPARE(window.findChild<QLabel*>("bookWord")->font().pixelSize(),16);
+        QCOMPARE(window.findChild<QLabel*>("bookSummary")->font().pixelSize(),14);
+        QVERIFY(window.findChild<QLabel*>("bookWord")->height()>=22);
+        QTest::keyClick(&window,Qt::Key_Plus,Qt::ControlModifier);
+        QTRY_VERIFY(window.findChild<QLabel*>("bookWord")->font().pixelSize()>16);
+        Settings updated(dir.path());updated.load();QVERIFY(!flattenStyles(updated.data).contains("number.book.word_size"));
+        QFile json(updated.path);QVERIFY(json.open(QIODevice::ReadOnly));QVERIFY(!json.readAll().contains("number.book."));json.close();
+        window.close();QTRY_VERIFY(!window.isVisible());
+    }
+    void themeHotReload(){
+        QTemporaryDir dir;Settings config(dir.path());offlineSettings(config,"theme-demo",true);
+        MainWindow window(dir.path());window.show();
+        QTRY_VERIFY(window.findChild<QLineEdit*>("queryInput")->isEnabled());
+        QFile theme(dir.filePath("styles.qss"));QVERIFY(theme.open(QIODevice::ReadOnly));const auto original=theme.readAll();theme.close();
+        auto *query=window.findChild<QPushButton*>("queryButton");
+        QVERIFY(theme.open(QIODevice::WriteOnly|QIODevice::Truncate));theme.write(original+"\nQPushButton#queryButton{color:#123456;}\n");theme.close();
+        QTRY_COMPARE(query->palette().color(QPalette::ButtonText),QColor("#123456"));
+        // Atomic-save editors replace the file; the watcher must rearm.
+        QVERIFY(QFile::remove(theme.fileName()));QFile replacement(dir.filePath("replacement.qss"));QVERIFY(replacement.open(QIODevice::WriteOnly));replacement.write(original+"\nQPushButton#queryButton{color:#654321;}\n");replacement.close();QVERIFY(replacement.rename(theme.fileName()));
+        QTRY_COMPARE(query->palette().color(QPalette::ButtonText),QColor("#654321"));
+        QVERIFY(QFile::remove(theme.fileName()));QTRY_VERIFY(query->palette().color(QPalette::ButtonText)!=QColor("#654321"));
+        window.close();QTRY_VERIFY(!window.isVisible());
+    }
     void readmeScreenshots(){try {
         const auto output=qEnvironmentVariable("MYDICT_README_SCREENSHOTS");
         if(output.isEmpty())QSKIP("Optional README screenshot capture");
@@ -205,14 +236,14 @@ private slots:
         QVERIFY(correct && wrong);
         QTest::mouseClick(wrong, Qt::LeftButton);
         QTRY_VERIFY(std::abs(reviewWeight(db.path()) - 1.3) < 1e-12);
-        QVERIFY(correct->styleSheet().contains("#3F8D59"));
-        QVERIFY(wrong->styleSheet().contains("#B94D64"));
+        QVERIFY(correct->property("answerState").toString()=="correct");
+        QVERIFY(wrong->property("answerState").toString()=="wrong");
         QVERIFY(!correct->isEnabled());
         window.grab().save(QCoreApplication::applicationDirPath()+"/../ui-review-answer.png");
         // Even clicking a disabled answer advances after an incorrect answer.
         QTest::mouseClick(first, Qt::LeftButton);
         QTRY_VERIFY(first->isVisible() && first->isEnabled());
-        QVERIFY(first->styleSheet().isEmpty());
+        QVERIFY(first->property("answerState").toString().isEmpty());
         QVERIFY(std::abs(reviewWeight(db.path()) - 1.3) < 1e-12);
         for (int i = 0; i < 4; ++i) {
             auto *choice = window.findChild<QPushButton *>(QString("reviewChoice%1").arg(i));
@@ -245,9 +276,9 @@ private slots:
         QVERIFY(!first->isEnabled());
         for (int i = 0; i < 4; ++i) {
             auto *choice = window.findChild<QPushButton *>(QString("reviewChoice%1").arg(i));
-            QVERIFY(!choice->styleSheet().contains("#B94D64"));
+            QVERIFY(choice->property("answerState").toString()!="wrong");
             if (choice->findChild<QLabel *>()->text().contains(QStringLiteral("跑；经营")))
-                QVERIFY(choice->styleSheet().contains("#3F8D59"));
+                QVERIFY(choice->property("answerState").toString()=="correct");
         }
         auto *mode = window.findChild<QComboBox *>("reviewMode");
         QVERIFY(mode);
