@@ -1,6 +1,8 @@
 #include "core.h"
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QDataStream>
+#include <QMap>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -11,6 +13,7 @@
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QSqlRecord>
 #include <QSysInfo>
 #include <QUrl>
 #include <QUuid>
@@ -28,9 +31,7 @@ namespace {
 constexpr qint64 EpochTicks = Q_INT64_C(621355968000000000);
 constexpr qint64 TicksPerSecond = Q_INT64_C(10000000);
 const QString PayloadFormat = QStringLiteral("mydict-json-v1");
-const QString LegacyPayloadFormat = QStringLiteral("qt-json-v1");
 const QByteArray PayloadPrefix = QByteArrayLiteral("MYDICT-JSON1\n");
-const QByteArray LegacyPayloadPrefix = QByteArrayLiteral("MYDICT-QT-JSON1\n");
 
 [[noreturn]] void fail(const QString &message) {
     throw std::runtime_error(message.toUtf8().constData());
@@ -160,12 +161,6 @@ void validateSettings(QJsonObject &data) {
     auto sync = data.value(QStringLiteral("CacheSync")).toObject();
     if (!QRegularExpression(QStringLiteral("^git@gitee\\.com:[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+\\.git$")).match(sync.value(QStringLiteral("Repository")).toString()).hasMatch())
         fail(QStringLiteral("CacheSync.Repository 必须为 Gitee SSH 仓库地址。"));
-    QString device = sync.value(QStringLiteral("DeviceId")).toString();
-    if (device.isEmpty()) {
-        sync[QStringLiteral("DeviceId")] = QUuid::createUuid().toString(QUuid::Id128);
-        data[QStringLiteral("CacheSync")] = sync;
-    } else if (!QRegularExpression(QStringLiteral("^[a-f0-9]{32}$")).match(device).hasMatch())
-        fail(QStringLiteral("CacheSync.DeviceId 必须为 32 位小写十六进制。"));
     for (const auto &key : {"PrivateKeyPath", "KnownHostsPath"}) {
         auto value = sync.value(QLatin1String(key)).toString();
         if (value.contains(QLatin1Char('\n')) || value.contains(QLatin1Char('\r')) || value.contains(QLatin1Char('"')))
@@ -213,12 +208,9 @@ void setMeta(QSqlDatabase &db, const QString &key, const QString &value) {
 void dirty(QSqlDatabase &db) {
     query(db, QStringLiteral("UPDATE metadata SET value=CAST(value AS INTEGER)+1 WHERE key='revision'"));
 }
-void verify(QSqlDatabase &db, const QString &user, bool allowLegacy = false) {
-    const auto format = meta(db, QStringLiteral("payload_format"));
-    if (format != PayloadFormat && !(allowLegacy && format == LegacyPayloadFormat))
-        fail(format == LegacyPayloadFormat
-            ? QStringLiteral("旧 Qt 词库仅允许只读导入，请使用新的 words-shared.sqlite，原文件已保留。")
-            : QStringLiteral("此文件不是公共 JSON 词库。旧 C# 二进制词库需由新版 C# 客户端同步转换，原文件已保留。"));
+void verify(QSqlDatabase &db, const QString &user) {
+    if (meta(db, QStringLiteral("payload_format")) != PayloadFormat)
+        fail(QStringLiteral("Unsupported dictionary payload format."));
     if (meta(db, QStringLiteral("schema")) != QStringLiteral("1")) fail(QStringLiteral("不支持此 SQLite schema 版本。"));
     if (meta(db, QStringLiteral("username")) != user) fail(QStringLiteral("数据库 username 不匹配，已保护原文件。"));
 }
@@ -234,8 +226,7 @@ QByteArray encode(const QJsonObject &entry) {
     return PayloadPrefix + QJsonDocument(entry).toJson(QJsonDocument::Compact);
 }
 QJsonObject decode(const QByteArray &bytes) {
-    int prefixLength = bytes.startsWith(PayloadPrefix) ? PayloadPrefix.size()
-        : bytes.startsWith(LegacyPayloadPrefix) ? LegacyPayloadPrefix.size() : 0;
+    int prefixLength = bytes.startsWith(PayloadPrefix) ? PayloadPrefix.size() : 0;
     if (!prefixLength) fail(QStringLiteral("词条 payload 格式不受支持。"));
     if (bytes.size() > 32 * 1024 * 1024) fail(QStringLiteral("词条内容超过 32 MiB 安全限制。"));
     QJsonParseError error;
@@ -245,10 +236,6 @@ QJsonObject decode(const QByteArray &bytes) {
 }
 qint64 wordId(QSqlDatabase &db, const QString &word, const QString &pair) {
     return scalar(db, QStringLiteral("SELECT id FROM words WHERE normalized=? AND pair=?"), {normalizeWord(word), pair}).toLongLong();
-}
-qint64 deletedAt(QSqlDatabase &, const QString &, const QString &) {
-    // Legacy deletion markers must never suppress cached definitions.
-    return 0;
 }
 bool favoriteEvent(QSqlDatabase &db, const QString &word, const QString &pair, bool favorite, QString at) {
     at = canonicalTime(at);
@@ -262,7 +249,7 @@ bool favoriteEvent(QSqlDatabase &db, const QString &word, const QString &pair, b
     bool changed = !exists || at > oldAt || (at == oldAt && !favorite && oldFavorite);
     if (changed) query(db, QStringLiteral("INSERT OR REPLACE INTO favorite_events(normalized,pair,favorite,updated_at) VALUES(?,?,?,?)"), {normalized, pair, favorite ? 1 : 0, at});
     else { at = oldAt; favorite = oldFavorite; }
-    if (timeTicks(at) > deletedAt(db, normalized, pair)) {
+    {
         auto row = query(db, QStringLiteral("UPDATE words SET favorite=?,favorite_at=? WHERE normalized=? AND pair=? AND (favorite_at<? OR (favorite_at=? AND favorite=1 AND ?=0))"), {favorite ? 1 : 0, at, normalized, pair, at, at, favorite ? 1 : 0});
         changed |= row.numRowsAffected() > 0;
     }
@@ -279,7 +266,7 @@ qint64 ensureWord(QSqlDatabase &db, const QString &word, const QString &pair) {
     if (found) favoriteEvent(db, word, pair, favorite, at);
     return id;
 }
-bool storeCore(QSqlDatabase &db, QJsonObject entry, qint64 intent = 0) {
+bool storeCore(QSqlDatabase &db, QJsonObject entry) {
     QString word = entry.value(QStringLiteral("Word")).toString().trimmed();
     if (word.isEmpty()) fail(QStringLiteral("词条 Word 不能为空。"));
     QString pair = entryPair(entry);
@@ -287,8 +274,6 @@ bool storeCore(QSqlDatabase &db, QJsonObject entry, qint64 intent = 0) {
     entry[QStringLiteral("Word")] = word;
     entry[QStringLiteral("Pair")] = pair;
     qint64 ticks = entryTime(entry);
-    qint64 deletion = deletedAt(db, word, pair);
-    if (deletion > 0 && std::max(ticks, intent) <= deletion) return false;
     QString key = sourceKey(entry);
     QByteArray bytes = encode(entry);
     if (bytes.size() > 32 * 1024 * 1024) fail(QStringLiteral("词条内容超过 32 MiB 限制。"));
@@ -310,10 +295,6 @@ void visit(QSqlDatabase &db, const QString &key) {
     query(db, QStringLiteral("DELETE FROM history WHERE position>?"), {cursor});
     query(db, QStringLiteral("INSERT INTO history(position,source_key) VALUES(?,?)"), {cursor + 1, key});
     setMeta(db, QStringLiteral("cursor"), QString::number(cursor + 1));
-}
-bool deleteCore(QSqlDatabase &, const QString &, const QString &, qint64) {
-    // Accept old snapshots/imports without applying destructive deletion events.
-    return false;
 }
 QJsonObject selectEntry(QSqlDatabase &db, const QString &where, const QVariantList &parameters) {
     auto row = query(db, QStringLiteral("SELECT s.payload FROM words w JOIN sources s ON s.word_id=w.id WHERE ") + where + QStringLiteral(" ORDER BY (s.source_key LIKE 'DailyWord|%') ASC,s.ticks DESC,s.is_ai DESC,s.source_key LIMIT 1"), parameters);
@@ -356,11 +337,9 @@ ClozeExample clozeExample(const QJsonObject &entry) {
         for (const auto &value : meaning.toObject().value("Senses").toArray()) {
             const auto sense = value.toObject();
             auto examples = sense.value("Examples").toArray();
-            if (examples.isEmpty() && !sense.value("Example").toString().isEmpty())
-                examples.append(QJsonObject{{"Text", sense.value("Example")}});
             for (const auto &example : examples) {
                 ++rank;
-                const auto text = (example.isString() ? example.toString() : example.toObject().value("Text").toString()).trimmed();
+                const auto text = example.toObject().value("Text").toString().trimmed();
                 if (text.isEmpty() || seen.contains(text)) continue;
                 seen.insert(text);
                 auto matches = target.globalMatch(text);
@@ -457,8 +436,8 @@ qint64 utcTicks() { return QDateTime::currentMSecsSinceEpoch() * 10000 + EpochTi
 static QJsonObject unpackSettings(QJsonObject object);
 QJsonObject defaultSettings() {
     QJsonObject ai{{QStringLiteral("Enabled"), false}, {QStringLiteral("ApiKey"), QStringLiteral("")}, {QStringLiteral("Endpoint"), QStringLiteral("https://api.deepseek.com/chat/completions")}, {QStringLiteral("Model"), QStringLiteral("deepseek-flash")}, {QStringLiteral("TimeoutSeconds"), 90}, {QStringLiteral("MaxTokens"), 8192}};
-    QJsonObject sync{{QStringLiteral("Enabled"), true}, {QStringLiteral("Repository"), QStringLiteral("git@gitee.com:hippo-yf/MyDict-Cache.git")}, {QStringLiteral("PrivateKeyPath"), QStringLiteral("")}, {QStringLiteral("KnownHostsPath"), QStringLiteral("")}, {QStringLiteral("DeviceId"), QStringLiteral("")}};
-    QJsonObject result{{QStringLiteral("username"), QStringLiteral("")}, {QStringLiteral("DeepSeek"), ai}, {QStringLiteral("CacheSync"), sync}, {QStringLiteral("DelayMs"), 650}, {QStringLiteral("Provider"), QStringLiteral("MyMemory")}, {QStringLiteral("LibreUrl"), QStringLiteral("https://libretranslate.com/translate")}, {QStringLiteral("ApiKey"), QStringLiteral("")}, {QStringLiteral("ProtectedApiKey"), QJsonValue::Null}, {QStringLiteral("ShowExamples"), true}, {QStringLiteral("ShowDerived"), true}, {QStringLiteral("Window"), QJsonValue::Null}, {QStringLiteral("Styles"), QJsonObject()}, {QStringLiteral("_配置版本"), 3}};
+    QJsonObject sync{{QStringLiteral("Enabled"), true}, {QStringLiteral("Repository"), QStringLiteral("git@gitee.com:hippo-yf/MyDict-Cache.git")}, {QStringLiteral("PrivateKeyPath"), QStringLiteral("")}, {QStringLiteral("KnownHostsPath"), QStringLiteral("")}};
+    QJsonObject result{{QStringLiteral("username"), QStringLiteral("")}, {QStringLiteral("DeepSeek"), ai}, {QStringLiteral("CacheSync"), sync}, {QStringLiteral("DelayMs"), 650}, {QStringLiteral("Provider"), QStringLiteral("MyMemory")}, {QStringLiteral("LibreUrl"), QStringLiteral("https://libretranslate.com/translate")}, {QStringLiteral("ApiKey"), QStringLiteral("")}, {QStringLiteral("ShowExamples"), true}, {QStringLiteral("ShowDerived"), true}, {QStringLiteral("Window"), QJsonValue::Null}, {QStringLiteral("Styles"), QJsonObject()}, {QStringLiteral("_配置版本"), 3}};
     result.insert("DailyWord",QJsonObject{{"ShowImage",true},{"Enabled",true},{"TimeZone","Asia/Shanghai"},{"Difficulty","中等"},{"MaxRequestsPerDay",2},{"RepeatDays",90},{"Model",""},
         {"Feeds",QJsonArray{QJsonObject{{"Topic","科学"},{"Name","The Guardian · Science"},{"Url","https://www.theguardian.com/science/rss"}},QJsonObject{{"Topic","新闻"},{"Name","The Guardian · World"},{"Url","https://www.theguardian.com/world/rss"}},QJsonObject{{"Topic","社会"},{"Name","The Guardian · Society"},{"Url","https://www.theguardian.com/society/rss"}}}}});
 
@@ -480,10 +459,9 @@ static QJsonObject unpackSettings(QJsonObject object){
 }
 static QByteArray orderedSettings(const QJsonObject &data,const QByteArray &previous){
     QJsonObject root=data;
-    for(auto key:{"FontName","FontSize","DefinitionFontName"}){root.remove(key);root.remove(QString::fromLatin1(key)+QStringLiteral("_说明"));}
     const QList<QPair<QString,QStringList>> groups={
-        {"01_基本设置",{"username","FontName","FontSize","DefinitionFontName"}},
-        {"02_查询设置",{"DelayMs","Provider","LibreUrl","ApiKey","ProtectedApiKey","ShowExamples","ShowDerived"}},
+        {"01_基本设置",{"username"}},
+        {"02_查询设置",{"DelayMs","Provider","LibreUrl","ApiKey","ShowExamples","ShowDerived"}},
         {"03_窗口设置",{"Window","AlwaysOnTop","BirdVisible"}}};
     for(const auto &group:groups){QJsonObject values;for(const auto &key:group.second){if(root.contains(key))values.insert(key,root.take(key));if(root.contains(key+"_说明"))values.insert(key+"_说明",root.take(key+"_说明"));}root.insert(group.first,values);}
     QStringList order;
@@ -491,20 +469,12 @@ static QByteArray orderedSettings(const QJsonObject &data,const QByteArray &prev
     auto matches=keys.globalMatch(QString::fromUtf8(previous));while(matches.hasNext()){const auto key=matches.next().captured(1);if(!order.contains(key))order.append(key);}
     std::function<QByteArray(QJsonValue,int)> write=[&](QJsonValue value,int depth)->QByteArray{
         if(!value.isObject()){auto bytes=QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);return bytes.mid(1,bytes.size()-2);}
-        auto obj=value.toObject();const auto oldNotes=obj.take("_说明").toObject();QStringList names;
-        // Legacy _Field entries already contain documentation, not settings.
-        for(const auto &key:obj.keys()){
-            if(key.startsWith('_')&&!key.endsWith("_说明")&&obj.contains(key.mid(1))&&obj.value(key).isString()){
-                obj.insert(key.mid(1)+"_说明",obj.take(key));
-                obj.remove(key+"_说明");
-            }
-        }
-        for(const auto &key:obj.keys())if(key.endsWith("_说明_说明"))obj.remove(key);
+        auto obj=value.toObject();QStringList names;
         for(const auto &key:order)if(obj.contains(key)&&!key.endsWith("_说明"))names.append(key);
         for(const auto &key:obj.keys())if(!key.endsWith("_说明")&&!names.contains(key))names.append(key);
         QByteArray out="{\n";bool first=true;
         auto append=[&](QString key,QJsonValue v){if(!first)out+=",\n";first=false;out+=QByteArray((depth+1)*2,' ')+write(key,depth+1)+": "+write(v,depth+1);};
-        for(const auto &key:names){append(key,obj.value(key));if(obj.value(key).isObject())continue;auto note=obj.value(key+"_说明");if(note.isUndefined())note=oldNotes.value(key);if(note.isUndefined())note=QStringLiteral("配置值，修改时保持当前数据类型。");append(key+"_说明",note);}
+        for(const auto &key:names){append(key,obj.value(key));if(obj.value(key).isObject())continue;auto note=obj.value(key+"_说明");if(note.isUndefined())note=QStringLiteral("配置值，修改时保持当前数据类型。");append(key+"_说明",note);}
         return out+"\n"+QByteArray(depth*2,' ')+"}";
     };
     return write(root,0)+"\n";
@@ -524,8 +494,7 @@ void Settings::load() {
     auto candidate = mergeObjects(defaultSettings(), unpackSettings(doc.object()));
     validateSettings(candidate);
     const auto loaded=unpackSettings(doc.object());
-    bool identityChanged = loaded.value(QStringLiteral("username")).toString().isEmpty()
-        || loaded.value(QStringLiteral("CacheSync")).toObject().value(QStringLiteral("DeviceId")).toString().isEmpty();
+    bool identityChanged = loaded.value(QStringLiteral("username")).toString().isEmpty();
     data = candidate; loadedBytes = bytes;
     if (identityChanged) save();
 }
@@ -576,10 +545,9 @@ void Database::initialize() {
         QStringLiteral("CREATE TABLE IF NOT EXISTS words(id INTEGER PRIMARY KEY,normalized TEXT NOT NULL,pair TEXT NOT NULL,word TEXT NOT NULL,favorite INTEGER NOT NULL DEFAULT 0,favorite_at TEXT NOT NULL DEFAULT '',last_ticks INTEGER NOT NULL DEFAULT 0,summary TEXT NOT NULL DEFAULT '',UNIQUE(normalized,pair))"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS sources(source_key TEXT PRIMARY KEY,word_id INTEGER NOT NULL REFERENCES words(id),provider TEXT NOT NULL,is_ai INTEGER NOT NULL,summary TEXT NOT NULL,ticks INTEGER NOT NULL,payload BLOB NOT NULL)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS favorite_events(normalized TEXT NOT NULL,pair TEXT NOT NULL,favorite INTEGER NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(normalized,pair))"),
-        QStringLiteral("CREATE TABLE IF NOT EXISTS deleted_words(normalized TEXT NOT NULL,pair TEXT NOT NULL,deleted_ticks INTEGER NOT NULL,PRIMARY KEY(normalized,pair))"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS history(position INTEGER PRIMARY KEY,source_key TEXT NOT NULL)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS import_errors(id INTEGER PRIMARY KEY,word TEXT NOT NULL,error TEXT NOT NULL,at TEXT NOT NULL)"),
-        QStringLiteral("CREATE TABLE IF NOT EXISTS review_state(normalized TEXT NOT NULL,pair TEXT NOT NULL,log_weight REAL NOT NULL,updated_ms INTEGER NOT NULL,token TEXT NOT NULL,PRIMARY KEY(normalized,pair))"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS review_state(normalized TEXT NOT NULL,pair TEXT NOT NULL,log_weight REAL NOT NULL,updated_ms INTEGER NOT NULL,token TEXT NOT NULL,m INTEGER NOT NULL DEFAULT 0,n INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(normalized,pair))"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS review_order(word_id INTEGER PRIMARY KEY,sequence INTEGER NOT NULL)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS review_weights(word_id INTEGER PRIMARY KEY,log_weight REAL NOT NULL DEFAULT 0,last_answer TEXT NOT NULL DEFAULT '')"),
         QStringLiteral("CREATE TRIGGER IF NOT EXISTS remove_review_weight AFTER DELETE ON words BEGIN DELETE FROM review_weights WHERE word_id=OLD.id; END"),
@@ -587,13 +555,6 @@ void Database::initialize() {
         QStringLiteral("CREATE INDEX IF NOT EXISTS word_recent ON words(last_ticks DESC,id DESC)"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS word_favorite ON words(favorite,last_ticks DESC,id DESC)")};
     for (const auto &sql : schema) query(c.db, sql);
-    for (const auto &column : QStringList{"m", "n"}) {
-        bool found=false; auto columns=query(c.db,"PRAGMA table_info(review_state)");
-        while(columns.next()) if(columns.value(1).toString()==column) found=true;
-        if(!found) query(c.db,"ALTER TABLE review_state ADD COLUMN "+column+" INTEGER NOT NULL DEFAULT 0");
-    }
-    const auto migrated=query(c.db,"INSERT OR IGNORE INTO review_state(normalized,pair,log_weight,updated_ms,token) SELECT w.normalized,w.pair,r.log_weight,0,r.last_answer FROM review_weights r JOIN words w ON w.id=r.word_id");
-    if(migrated.numRowsAffected()>0) dirty(c.db);
     query(c.db, "CREATE TABLE IF NOT EXISTS daily_articles(day TEXT PRIMARY KEY,word TEXT NOT NULL,created_at TEXT NOT NULL,payload BLOB NOT NULL)");
     setMeta(c.db, QStringLiteral("username"), user); setMeta(c.db, QStringLiteral("schema"), QStringLiteral("1"));
     setMeta(c.db, QStringLiteral("payload_format"), PayloadFormat);
@@ -602,79 +563,28 @@ void Database::initialize() {
     if (meta(c.db, QStringLiteral("word_sequence")).toLongLong() < highest) setMeta(c.db, QStringLiteral("word_sequence"), QString::number(highest));
     tx.commit();
     }
-    migrateLocalQt();
-}
-bool Database::isJsonSnapshot(QString sqlitePath) {
-    if (!QFileInfo(sqlitePath).isFile() || QFileInfo(sqlitePath).size() == 0) return false;
-    Connection snapshot(sqlitePath, true);
-    if (!hasTable(snapshot.db, QStringLiteral("metadata"))) return false;
-    const auto format = meta(snapshot.db, QStringLiteral("payload_format"));
-    return (format == PayloadFormat || format == LegacyPayloadFormat)
-        && meta(snapshot.db, QStringLiteral("schema")) == QStringLiteral("1");
-}
-void Database::migrateLocalQt() {
-    if (QFileInfo(filePath).fileName() != QStringLiteral("words-shared.sqlite")) return;
-    const auto legacy = QFileInfo(filePath).dir().filePath(QStringLiteral("words-qt.sqlite"));
-    if (!QFileInfo::exists(legacy) || QFileInfo(legacy).canonicalFilePath() == QFileInfo(filePath).canonicalFilePath()
-        || !isJsonSnapshot(legacy)) return;
-    // mergeFrom never initializes either database, so this cannot recurse.
-    // The source fingerprint makes unchanged old files a cheap, idempotent read.
-    mergeFrom(legacy);
-    const auto migrationKey = QStringLiteral("migration:local-qt-history:") + QFileInfo(legacy).absoluteFilePath();
-    { Connection local(filePath, true); verify(local.db, user); if (!meta(local.db, migrationKey).isEmpty()) return; }
-    Connection remote(legacy, true); verify(remote.db, user, true); query(remote.db, QStringLiteral("BEGIN"));
-    Connection local(filePath); verify(local.db, user); Transaction tx(local.db);
-    if (meta(local.db, migrationKey).isEmpty()) {
-        // History belongs to this device, unlike remote synchronization. Copy it
-        // only for the local upgrade and never replace an existing new history.
-        if (hasTable(remote.db, QStringLiteral("history")) && scalar(local.db, QStringLiteral("SELECT COUNT(*) FROM history")).toLongLong() == 0) {
-            auto cursorText = meta(remote.db, QStringLiteral("cursor"));
-            qint64 oldCursor = cursorText.isEmpty() ? -1 : cursorText.toLongLong(), position = 0, cursor = -1;
-            auto rows = query(remote.db, QStringLiteral("SELECT position,source_key FROM history ORDER BY position"));
-            while (rows.next()) {
-                auto key = rows.value(1).toString();
-                if (!scalar(local.db, QStringLiteral("SELECT EXISTS(SELECT 1 FROM sources WHERE source_key=?)"), {key}).toBool()) continue;
-                query(local.db, QStringLiteral("INSERT INTO history(position,source_key) VALUES(?,?)"), {position, key});
-                if (rows.value(0).toLongLong() <= oldCursor) cursor = position;
-                ++position;
-            }
-            setMeta(local.db, QStringLiteral("cursor"), QString::number(cursor));
-        }
-        bool changed = false;
-        if (hasTable(remote.db, QStringLiteral("import_errors"))) {
-            auto rows = query(remote.db, QStringLiteral("SELECT word,error,at FROM import_errors"));
-            while (rows.next()) {
-                QString word = nonNull(rows.value(0).toString()), error = nonNull(rows.value(1).toString()), at = nonNull(rows.value(2).toString());
-                auto inserted = query(local.db, QStringLiteral("INSERT INTO import_errors(word,error,at) SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM import_errors WHERE word=? AND error=? AND at=?)"), {word,error,at,word,error,at});
-                changed |= inserted.numRowsAffected() > 0;
-            }
-        }
-        if (changed) dirty(local.db);
-        setMeta(local.db, migrationKey, QStringLiteral("1"));
-    }
-    tx.commit();
 }
 QJsonObject Database::find(QString word, QString pair) const {
-    Connection c(filePath, true); verify(c.db, user, true);
+    Connection c(filePath, true); verify(c.db, user);
     return selectEntry(c.db, QStringLiteral("w.normalized=? AND w.pair=?"), {normalizeWord(word), pair});
 }
 QJsonObject Database::findForSource(QString word, QString pair, bool deepSeek) const {
-    Connection c(filePath, true); verify(c.db, user, true);
+    Connection c(filePath, true); verify(c.db, user);
     return selectEntry(c.db, QStringLiteral("w.normalized=? AND w.pair=? AND s.is_ai=?"), {normalizeWord(word), pair, deepSeek ? 1 : 0});
 }
 QJsonObject Database::findDeepSeek(QString word, QString pair) const {
-    Connection c(filePath, true); verify(c.db, user, true);
+    Connection c(filePath, true); verify(c.db, user);
     return selectEntry(c.db, QStringLiteral("w.normalized=? AND w.pair=? AND s.is_ai=1"), {normalizeWord(word), pair});
 }
 QJsonObject Database::get(qint64 id) const {
-    Connection c(filePath, true); verify(c.db, user, true); return selectEntry(c.db, QStringLiteral("w.id=?"), {id});
+    Connection c(filePath, true); verify(c.db, user); return selectEntry(c.db, QStringLiteral("w.id=?"), {id});
 }
 bool Database::hasDeepSeek(QString word, QString pair) const {
-    Connection c(filePath, true); verify(c.db, user, true);
+    Connection c(filePath, true); verify(c.db, user);
     return scalar(c.db, QStringLiteral("SELECT EXISTS(SELECT 1 FROM words w JOIN sources s ON s.word_id=w.id WHERE w.normalized=? AND w.pair=? AND s.is_ai=1)"), {normalizeWord(word), pair}).toBool();
 }
 bool Database::isFavorite(QString word, QString pair) const {
-    Connection c(filePath, true); verify(c.db, user, true);
+    Connection c(filePath, true); verify(c.db, user);
     return scalar(c.db, QStringLiteral("SELECT favorite FROM words WHERE normalized=? AND pair=?"), {normalizeWord(word), pair}).toBool();
 }
 void Database::store(QJsonObject entry, bool addHistory) {
@@ -701,14 +611,12 @@ void Database::setFavorite(QString word, QString pair, bool favorite) {
 void Database::saveFavorite(QJsonObject entry) {
     Connection c(filePath); verify(c.db, user); Transaction tx(c.db);
     QString word = entry.value(QStringLiteral("Word")).toString(), pair = entryPair(entry);
-    // Importing/re-favoriting is an explicit user intent. It may restore an older cached
-    // source after a deletion, while a background merge of the same source may not.
     qint64 prior = timeTicks(scalar(c.db, QStringLiteral("SELECT updated_at FROM favorite_events WHERE normalized=? AND pair=?"), {normalizeWord(word), pair}).toString());
-    qint64 intent = std::max(utcTicks(), std::max(deletedAt(c.db, word, pair), prior) + 1);
+    qint64 intent = std::max(utcTicks(), prior + 1);
     qint64 since = intent - EpochTicks;
     QString at = QDateTime::fromSecsSinceEpoch(since / TicksPerSecond, Qt::UTC).toString(QStringLiteral("yyyy-MM-dd'T'HH:mm:ss"))
         + QLatin1Char('.') + QString::number(since % TicksPerSecond).rightJustified(7, QLatin1Char('0')) + QLatin1Char('Z');
-    bool changed = storeCore(c.db, entry, intent);
+    bool changed = storeCore(c.db, entry);
     changed |= favoriteEvent(c.db, word, pair, true, at);
     if (changed) dirty(c.db);
     tx.commit();
@@ -718,19 +626,14 @@ void Database::recordImportError(QString word, QString error) {
     query(c.db, QStringLiteral("INSERT INTO import_errors(word,error,at) VALUES(?,?,?)"), {nonNull(word), nonNull(error), isoNow()});
     tx.commit();
 }
-bool Database::remove(qint64) {
-    // Cache entries are append/update only, including unfavorited words.
-    return false;
-}
 BookPage Database::page(QString filter, bool favoritesOnly, int offset, int limit) const {
     limit = std::max(1, std::min(100, limit)); offset = std::max(0, offset);
-    Connection c(filePath, true); verify(c.db, user, true);
+    Connection c(filePath, true); verify(c.db, user);
     auto parameters = filterValues(filter, favoritesOnly); BookPage result;
     result.total = scalar(c.db, QStringLiteral("SELECT COUNT(*) FROM words w") + likeWhere(), parameters).toInt();
     parameters << limit << offset;
-    const bool weightsAvailable = hasTable(c.db, QStringLiteral("review_weights"));
-    const auto weightJoin = weightsAvailable ? QStringLiteral(" LEFT JOIN review_weights r ON r.word_id=w.id") : QString();
-    const auto weightOrder = weightsAvailable ? QStringLiteral("COALESCE(r.log_weight,0) DESC,") + (hasTable(c.db,QStringLiteral("review_state")) ? QStringLiteral("COALESCE((SELECT updated_ms FROM review_state WHERE normalized=w.normalized AND pair=w.pair),0) DESC,") : QString()) + (hasTable(c.db,QStringLiteral("review_order")) ? QStringLiteral("COALESCE((SELECT sequence FROM review_order WHERE word_id=w.id),0) DESC,") : QString()) : QString();
+    const auto weightJoin = QStringLiteral(" LEFT JOIN review_weights r ON r.word_id=w.id");
+    const auto weightOrder = QStringLiteral("COALESCE(r.log_weight,0) DESC,COALESCE((SELECT updated_ms FROM review_state WHERE normalized=w.normalized AND pair=w.pair),0) DESC,COALESCE((SELECT sequence FROM review_order WHERE word_id=w.id),0) DESC,");
     auto rows = query(c.db, QStringLiteral("SELECT w.id,w.word,w.pair,w.summary,w.favorite,EXISTS(SELECT 1 FROM sources s WHERE s.word_id=w.id AND s.is_ai=1),EXISTS(SELECT 1 FROM sources s WHERE s.word_id=w.id AND s.is_ai=0) FROM words w") + weightJoin + likeWhere() + QStringLiteral(" ORDER BY ") + weightOrder + QStringLiteral("w.last_ticks DESC,w.id DESC LIMIT ? OFFSET ?"), parameters);
     while (rows.next()) {
         BookRow row; row.id = rows.value(0).toLongLong(); row.word = rows.value(1).toString(); row.pair = rows.value(2).toString(); row.summary = rows.value(3).toString();
@@ -920,13 +823,13 @@ HistorySelection Database::navigateForSource(int direction, bool deepSeek) {
     tx.commit(); return result;
 }
 bool Database::canNavigate(int direction) const {
-    Connection c(filePath, true); verify(c.db, user, true);
+    Connection c(filePath, true); verify(c.db, user);
     qint64 cursor = meta(c.db, QStringLiteral("cursor")).toLongLong();
     qint64 last = scalar(c.db, QStringLiteral("SELECT COALESCE(MAX(position),-1) FROM history")).toLongLong();
     return direction < 0 ? cursor > 0 : direction > 0 ? cursor < last : cursor >= 0 && cursor <= last;
 }
 void Database::exportCsv(QString path, QString filter, bool favoritesOnly) const {
-    Connection c(filePath, true); verify(c.db, user, true);
+    Connection c(filePath, true); verify(c.db, user);
     QSaveFile output(path);
     if (!output.open(QIODevice::WriteOnly)) fail(QStringLiteral("无法创建 CSV 文件。"));
     auto write = [&](const QByteArray &bytes) { if (output.write(bytes) != bytes.size()) fail(QStringLiteral("写入 CSV 失败。")); };
@@ -940,120 +843,53 @@ void Database::exportCsv(QString path, QString filter, bool favoritesOnly) const
     }
     if (!output.commit()) fail(QStringLiteral("保存 CSV 失败。"));
 }
-void Database::importEntries(QString jsonPath) {
-    QFile input(jsonPath);
-    if (!input.open(QIODevice::ReadOnly)) fail(QStringLiteral("无法读取词库迁移文件。"));
-    auto readLine = [&]() {
-        QByteArray line = input.readLine(32 * 1024 * 1024 + 1);
-        if (line.size() > 32 * 1024 * 1024) fail(QStringLiteral("迁移文件单行超过 32 MiB。"));
-        QJsonParseError error; auto doc = QJsonDocument::fromJson(line, &error);
-        if (error.error != QJsonParseError::NoError || !doc.isObject()) fail(QStringLiteral("迁移文件包含无效 JSON 行。"));
-        return doc.object();
-    };
-    auto header = readLine();
-    if (header.value(QStringLiteral("format")).toString() != QStringLiteral("mydict-portable-v1")) fail(QStringLiteral("迁移文件格式不是 mydict-portable-v1。"));
-    if (header.value(QStringLiteral("username")).toString() != user) fail(QStringLiteral("迁移文件 username 不匹配。请先在 settings.json 中指定原词库 username。"));
-    Connection c(filePath); verify(c.db, user); Transaction tx(c.db);
-    bool changed = false, historyStarted = false;
-    int requestedCursor = -1; qint64 maxHistory = -1;
-    while (!input.atEnd()) {
-        auto item = readLine(); QString type = item.value(QStringLiteral("type")).toString();
-        if (type == QStringLiteral("entry")) {
-            auto entry = item.value(QStringLiteral("entry")).toObject();
-            QString at = item.value(QStringLiteral("favoriteAt")).toString();
-            bool favorite = item.value(QStringLiteral("favorite")).toBool();
-            changed |= storeCore(c.db, entry, favorite ? timeTicks(at) : 0);
-            if (!at.isEmpty()) changed |= favoriteEvent(c.db, entry.value(QStringLiteral("Word")).toString(), entryPair(entry), favorite, at);
-        } else if (type == QStringLiteral("favorite")) {
-            changed |= favoriteEvent(c.db, item.value(QStringLiteral("word")).toString(), item.value(QStringLiteral("pair")).toString(), item.value(QStringLiteral("favorite")).toBool(), item.value(QStringLiteral("updatedAt")).toString());
-        } else if (type == QStringLiteral("deleted")) {
-            auto value = item.value(QStringLiteral("ticks"));
-            if (!value.isString()) fail(QStringLiteral("迁移 ticks 必须为字符串，避免丢失 64 位精度。"));
-            bool ok = false; qint64 ticks = value.toString().toLongLong(&ok);
-            if (!ok || ticks < 0) fail(QStringLiteral("迁移 ticks 无效。"));
-            changed |= deleteCore(c.db, item.value(QStringLiteral("word")).toString(), item.value(QStringLiteral("pair")).toString(), ticks);
-        } else if (type == QStringLiteral("history")) {
-            if (!historyStarted) { query(c.db, QStringLiteral("DELETE FROM history")); historyStarted = true; }
-            auto key = item.value(QStringLiteral("sourceKey")).toString();
-            int position = item.value(QStringLiteral("position")).toInt(-1);
-            if (position < 0) fail(QStringLiteral("迁移历史位置无效。"));
-            if (scalar(c.db, QStringLiteral("SELECT COUNT(*) FROM sources WHERE source_key=?"), {key}).toInt() > 0) {
-                query(c.db, QStringLiteral("INSERT OR REPLACE INTO history(position,source_key) VALUES(?,?)"), {position, key});
-                maxHistory = std::max(maxHistory, qint64(position));
-            }
-        } else if (type == QStringLiteral("cursor")) requestedCursor = item.value(QStringLiteral("position")).toInt(-1);
-        else if (type == QStringLiteral("importError")) {
-            QString word = nonNull(item.value(QStringLiteral("word")).toString());
-            QString error = nonNull(item.value(QStringLiteral("error")).toString());
-            QString at = nonNull(item.value(QStringLiteral("at")).toString());
-            query(c.db, QStringLiteral("INSERT INTO import_errors(word,error,at) SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM import_errors WHERE word=? AND error=? AND at=?)"), {word, error, at, word, error, at});
-        }
-        else fail(QStringLiteral("迁移文件包含未知记录类型。"));
-    }
-    if (historyStarted) {
-        qint64 old = std::max(Q_INT64_C(-1), std::min(qint64(requestedCursor), maxHistory));
-        qint64 surviving = scalar(c.db, QStringLiteral("SELECT COUNT(*) FROM history WHERE position<=?"), {old}).toLongLong() - 1;
-        query(c.db, QStringLiteral("CREATE TEMP TABLE import_history(position INTEGER PRIMARY KEY AUTOINCREMENT,source_key TEXT NOT NULL)"));
-        query(c.db, QStringLiteral("INSERT INTO import_history(source_key) SELECT source_key FROM history ORDER BY position"));
-        query(c.db, QStringLiteral("DELETE FROM history"));
-        query(c.db, QStringLiteral("INSERT INTO history(position,source_key) SELECT position-1,source_key FROM import_history ORDER BY position"));
-        query(c.db, QStringLiteral("DROP TABLE import_history"));
-        setMeta(c.db, QStringLiteral("cursor"), QString::number(surviving));
-    }
-    if (changed) dirty(c.db);
-    tx.commit();
-}
 void Database::mergeFrom(QString sqlitePath) {
     QString sourcePath = QFileInfo(sqlitePath).absoluteFilePath();
     if (sourcePath == filePath || (!QFileInfo(sourcePath).canonicalFilePath().isEmpty()
         && QFileInfo(sourcePath).canonicalFilePath() == QFileInfo(filePath).canonicalFilePath())) return;
-    Connection remote(sourcePath, true); verify(remote.db, user, true);
+    Connection remote(sourcePath, true); verify(remote.db, user);
     query(remote.db, QStringLiteral("BEGIN")); // Pin one coherent snapshot through the paged read.
-    QString fingerprint = QString::number(QFileInfo(sourcePath).size()) + QLatin1Char(':') + QString::number(QFileInfo(sourcePath).lastModified().toMSecsSinceEpoch()) + QLatin1Char(':') + meta(remote.db, QStringLiteral("revision"));
+    QString fingerprint = QString::number(QFileInfo(sourcePath).size()) + QLatin1Char(':') + QString::number(QFileInfo(sourcePath).lastModified().toMSecsSinceEpoch()) + QLatin1Char(':') + meta(remote.db, QStringLiteral("revision")) + QLatin1Char(':') + meta(remote.db, QStringLiteral("shard_digest"));
     QString key = QStringLiteral("remote:") + sourcePath;
     { Connection local(filePath, true); verify(local.db, user); if (meta(local.db, key) == fingerprint) return; }
-    struct Change { QString word, pair, at; qint64 ticks = 0; bool favorite = false; };
-    auto mergeChanges = [&](const QString &sql, bool deletion) {
+    struct Change { QString word, pair, at; bool favorite = false; };
+    auto mergeChanges = [&](const QString &sql) {
         auto rows = query(remote.db, sql); QList<Change> batch;
         auto flush = [&]() {
             if (batch.isEmpty()) return;
             Connection local(filePath); verify(local.db, user); Transaction tx(local.db); bool changed = false;
-            for (const auto &item : batch) changed |= deletion ? deleteCore(local.db, item.word, item.pair, item.ticks) : favoriteEvent(local.db, item.word, item.pair, item.favorite, item.at);
+            for (const auto &item : batch) changed |= favoriteEvent(local.db, item.word, item.pair, item.favorite, item.at);
             if (changed) dirty(local.db); tx.commit(); batch.clear();
         };
         while (rows.next()) {
             Change item; item.word = rows.value(0).toString(); item.pair = rows.value(1).toString();
-            if (deletion) item.ticks = rows.value(2).toLongLong(); else { item.favorite = rows.value(2).toBool(); item.at = rows.value(3).toString(); }
+            item.favorite = rows.value(2).toBool(); item.at = rows.value(3).toString();
             batch.append(item); if (batch.size() == 50) flush();
         }
         flush();
     };
-    if (hasTable(remote.db, QStringLiteral("deleted_words"))) mergeChanges(QStringLiteral("SELECT normalized,pair,deleted_ticks FROM deleted_words"), true);
-    if (hasTable(remote.db, QStringLiteral("favorite_events"))) mergeChanges(QStringLiteral("SELECT normalized,pair,favorite,updated_at FROM favorite_events"), false);
+    if (hasTable(remote.db, QStringLiteral("favorite_events"))) mergeChanges(QStringLiteral("SELECT normalized,pair,favorite,updated_at FROM favorite_events"));
     {
-        auto rows = query(remote.db, QStringLiteral("SELECT s.payload,w.favorite,w.favorite_at FROM sources s JOIN words w ON w.id=s.word_id"));
-        struct Item { QJsonObject entry; qint64 intent; }; QList<Item> batch;
+        auto rows = query(remote.db, QStringLiteral("SELECT payload FROM sources ORDER BY source_key"));
+        QList<QJsonObject> batch;
         auto flush = [&]() {
             if (batch.isEmpty()) return;
             Connection local(filePath); verify(local.db, user); Transaction tx(local.db); bool changed = false;
-            for (const auto &item : batch) changed |= storeCore(local.db, item.entry, item.intent);
+            for (const auto &item : batch) changed |= storeCore(local.db, item);
             if (changed) dirty(local.db); tx.commit(); batch.clear();
         };
         while (rows.next()) {
-            batch.append({decode(rows.value(0).toByteArray()), rows.value(1).toBool() ? timeTicks(rows.value(2).toString()) : 0});
+            batch.append(decode(rows.value(0).toByteArray()));
             if (batch.size() == 50) flush();
         }
         flush();
     }
-    mergeChanges(QStringLiteral("SELECT word,pair,favorite,favorite_at FROM words WHERE favorite_at<>''"), false);
     if(hasTable(remote.db,"daily_articles")) {
         auto articles=query(remote.db,"SELECT payload FROM daily_articles ORDER BY day");
         while(articles.next())saveDailyArticle(QJsonDocument::fromJson(articles.value(0).toByteArray()).object());
     }
     if(hasTable(remote.db,"review_state")){
-        bool counts=false; auto columns=query(remote.db,"PRAGMA table_info(review_state)");
-        while(columns.next()) if(columns.value(1).toString()=="m") counts=true;
-        auto states=query(remote.db,counts ? "SELECT normalized,pair,log_weight,updated_ms,token,m,n FROM review_state" : "SELECT normalized,pair,log_weight,updated_ms,token,0,0 FROM review_state");
+        auto states=query(remote.db,"SELECT normalized,pair,log_weight,updated_ms,token,m,n FROM review_state");
         Connection target(filePath);verify(target.db,user);Transaction transaction(target.db);bool changed=false;
         while(states.next()){
             const auto normalized=states.value(0).toString(),pair=states.value(1).toString(),token=states.value(4).toString();
@@ -1068,6 +904,107 @@ void Database::mergeFrom(QString sqlitePath) {
         if(changed)dirty(target.db);transaction.commit();
     }
     Connection local(filePath); verify(local.db, user); Transaction tx(local.db); setMeta(local.db, key, fingerprint); tx.commit();
+}
+QStringList Database::backupShards(QString directory) const {
+    if(!QDir().mkpath(directory))fail("Cannot create snapshot directory");
+    Connection source(filePath,true);verify(source.db,user);
+    query(source.db,"BEGIN"); // All files represent the same local transaction.
+    using Key=QPair<QString,QString>;
+    QMap<Key,qint64> ids;
+    auto words=query(source.db,"SELECT normalized,pair,id FROM words ORDER BY normalized,pair");
+    while(words.next())ids.insert({words.value(0).toString(),words.value(1).toString()},words.value(2).toLongLong());
+    QMap<QString,QList<qint64>> batches;QSet<qint64> assigned;
+    int next=1;
+    const QRegularExpression pattern("^words-([0-9]{6,})\\.sqlite$");
+    for(const auto &name:QDir(directory).entryList({"words-*.sqlite"},QDir::Files,QDir::Name)) {
+        const auto match=pattern.match(name);if(!match.hasMatch())fail("Invalid word shard name");
+        bool ok=false;const int number=match.captured(1).toInt(&ok);
+        if(!ok||number<1||number>=100000000)fail("Invalid word shard number");
+        next=qMax(next,number+1);
+        Connection old(QDir(directory).filePath(name),true);verify(old.db,user);
+        auto rows=query(old.db,"SELECT normalized,pair FROM words ORDER BY id");
+        auto &batch=batches[name];
+        while(rows.next()) {
+            const Key key{rows.value(0).toString(),rows.value(1).toString()};
+            if(!ids.contains(key))fail("Merge remote shards before exporting");
+            const auto id=ids.value(key);
+            if(assigned.contains(id))fail("Duplicate word in remote shards");
+            batch.append(id);assigned.insert(id);
+        }
+        if(batch.size()>1000)fail("Word shard exceeds 1000 words");
+    }
+    for(auto it=ids.cbegin();it!=ids.cend();++it) {
+        if(assigned.contains(it.value()))continue;
+        if(batches.isEmpty()||batches.last().size()>=1000)
+            batches.insert(QString("words-%1.sqlite").arg(next++,6,10,QLatin1Char('0')),{});
+        batches.last().append(it.value());
+    }
+    struct Table {QString name;QList<QVariantList> rows;};
+    auto read=[&](QString table,QString sql) {
+        Table result{table,{}};auto rows=query(source.db,sql);
+        const int count=rows.record().count();
+        while(rows.next()){QVariantList row;for(int i=0;i<count;++i)row.append(rows.value(i));result.rows.append(row);}
+        return result;
+    };
+    QStringList files;
+    auto publish=[&](const QString &name,const QList<Table> &tables) {
+        const auto destination=QDir(directory).absoluteFilePath(name);
+        if(destination==filePath)fail("Snapshot cannot replace local database");
+        QByteArray content;QDataStream stream(&content,QIODevice::WriteOnly);stream.setVersion(QDataStream::Qt_5_15);
+        stream<<QString("mydict-shards-v1")<<user<<name;
+        for(const auto &table:tables)stream<<table.name<<table.rows;
+        const auto digest=QString::fromLatin1(QCryptographicHash::hash(content,QCryptographicHash::Sha256).toHex());
+        files.append(name);
+        if(QFileInfo::exists(destination)) {
+            Connection old(destination,true);verify(old.db,user);
+            if(meta(old.db,"shard_digest")==digest)return;
+        }
+        const auto temporary=destination+"."+QUuid::createUuid().toString(QUuid::Id128)+".tmp";
+        try {
+            {
+                Connection target(temporary);Transaction tx(target.db);
+                query(target.db,"CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL)");
+                // These two empty tables keep state-only snapshots readable by mergeFrom.
+                QSet<QString> names{"words","sources"};for(const auto &table:tables)names.insert(table.name);
+                QStringList ordered=names.values();ordered.sort();
+                for(const auto &table:ordered) {
+                    const auto schema=scalar(source.db,"SELECT sql FROM sqlite_master WHERE type='table' AND name=?",{table}).toString();
+                    if(schema.isEmpty())fail("Missing snapshot table schema");query(target.db,schema);
+                }
+                setMeta(target.db,"username",user);setMeta(target.db,"schema","1");setMeta(target.db,"payload_format",PayloadFormat);
+                setMeta(target.db,"revision","0");setMeta(target.db,"shard_digest",digest);
+                for(const auto &table:tables)for(const auto &row:table.rows) {
+                    QStringList marks;for(int i=0;i<row.size();++i)marks.append("?");
+                    query(target.db,"INSERT INTO "+table.name+" VALUES("+marks.join(',')+")",row);
+                }
+                tx.commit();
+            }
+            QFile input(temporary);if(!input.open(QIODevice::ReadOnly))fail("Cannot read shard");
+            QSaveFile output(destination);if(!output.open(QIODevice::WriteOnly))fail("Cannot write shard");
+            while(!input.atEnd()) {
+                const auto bytes=input.read(1024*1024);
+                if((bytes.isEmpty()&&input.error()!=QFile::NoError)||output.write(bytes)!=bytes.size())fail("Cannot copy shard");
+            }
+            if(!output.commit())fail("Cannot commit shard");input.close();QFile::remove(temporary);
+        } catch(...) {QFile::remove(temporary);throw;}
+    };
+    for(auto batch=batches.cbegin();batch!=batches.cend();++batch) {
+        Table wordRows{"words",{}},sourceRows{"sources",{}};qint64 slot=0;
+        for(const auto id:batch.value()) {
+            auto row=query(source.db,"SELECT normalized,pair,word,last_ticks,summary FROM words WHERE id=?",{id});
+            if(!row.next())fail("Missing shard word");
+            ++slot;
+            wordRows.rows.append(QVariantList{slot,row.value(0),row.value(1),row.value(2),0,QStringLiteral(""),row.value(3),row.value(4)});
+            auto entries=query(source.db,"SELECT source_key,provider,is_ai,summary,ticks,payload FROM sources WHERE word_id=? ORDER BY source_key",{id});
+            while(entries.next())sourceRows.rows.append(QVariantList{entries.value(0),slot,entries.value(1),entries.value(2),entries.value(3),entries.value(4),entries.value(5)});
+        }
+        publish(batch.key(),{wordRows,sourceRows});
+    }
+    publish("weights.sqlite",{read("review_state","SELECT normalized,pair,log_weight,updated_ms,token,m,n FROM review_state ORDER BY normalized,pair")});
+    publish("favorites.sqlite",{
+        read("favorite_events","SELECT normalized,pair,favorite,updated_at FROM favorite_events ORDER BY normalized,pair")});
+    publish("daily.sqlite",{read("daily_articles","SELECT day,word,created_at,payload FROM daily_articles ORDER BY day")});
+    return files;
 }
 void Database::backupTo(QString destination) const {
     QString absolute = QFileInfo(destination).absoluteFilePath();
@@ -1085,8 +1022,8 @@ void Database::backupTo(QString destination) const {
         input.close(); QFile::remove(temporary);
     } catch (...) { QFile::remove(temporary); throw; }
 }
-qint64 Database::revision() const { Connection c(filePath, true); verify(c.db, user, true); return meta(c.db, QStringLiteral("revision")).toLongLong(); }
-qint64 Database::syncedRevision() const { Connection c(filePath, true); verify(c.db, user, true); return meta(c.db, QStringLiteral("synced")).toLongLong(); }
+qint64 Database::revision() const { Connection c(filePath, true); verify(c.db, user); return meta(c.db, QStringLiteral("revision")).toLongLong(); }
+qint64 Database::syncedRevision() const { Connection c(filePath, true); verify(c.db, user); return meta(c.db, QStringLiteral("synced")).toLongLong(); }
 void Database::markSynced(qint64 revision) {
     Connection c(filePath); verify(c.db, user); Transaction tx(c.db);
     auto current = meta(c.db, QStringLiteral("revision")).toLongLong(); auto previous = meta(c.db, QStringLiteral("synced")).toLongLong();

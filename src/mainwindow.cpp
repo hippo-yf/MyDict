@@ -28,7 +28,6 @@
 #include <QStyle>
 #include <QSaveFile>
 #include <QFrame>
-#include <QMenu>
 #include <QShortcut>
 #include <QScreen>
 #include <QWindow>
@@ -174,11 +173,7 @@ void syncIconState(QPushButton *button,const QString &state) {
     button->setIcon(icon);button->setAccessibleName(state);button->setText({});
 }
 QPoint globalPoint(QMouseEvent *e) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     return e->globalPosition().toPoint();
-#else
-    return e->globalPos();
-#endif
 }
 Settings loadedSettings(QString directory){Settings s(directory);s.load();return s;}
 bool hasChineseGlyphs(const QString &family) {
@@ -282,11 +277,7 @@ void MainWindow::showEvent(QShowEvent *event) {
 }
 
 #ifdef Q_OS_WIN
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 bool MainWindow::nativeEvent(const QByteArray &type, void *message, qintptr *result) {
-#else
-bool MainWindow::nativeEvent(const QByteArray &type, void *message, long *result) {
-#endif
     auto *msg=static_cast<MSG*>(message);
     if(msg->message==WM_NCHITTEST&&!isMaximized()&&!isFullScreen()){
         RECT bounds;GetWindowRect(msg->hwnd,&bounds);
@@ -368,7 +359,6 @@ void MainWindow::createUi() {
     bookBar->addWidget(reviewStart);
     connect(reviewStart, &QPushButton::clicked, this, &MainWindow::startReview);
     auto *exportButton = new QPushButton(QStringLiteral("导出")); exportButton->setObjectName("exportButton"); bookBar->addWidget(exportButton);
-    auto *more = new QPushButton(QStringLiteral("⋯")); more->setObjectName("bookMore"); more->setFixedWidth(30); auto *menu = new QMenu(more); menu->addAction(QStringLiteral("导入词库文件…"), this, &MainWindow::importBook); more->setMenu(menu); bookBar->addWidget(more);
     bookLayout->addLayout(bookBar);
     book = new QListWidget; book->setObjectName("wordbook"); book->setSpacing(1); book->setUniformItemSizes(false); book->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff); book->setFrameShape(QFrame::NoFrame); bookLayout->addWidget(book,1);
     emptyBook = new QLabel(QStringLiteral("暂无单词"), book); emptyBook->setObjectName("emptyBook"); emptyBook->setAlignment(Qt::AlignCenter); emptyBook->setAttribute(Qt::WA_TransparentForMouseEvents); emptyBook->hide();
@@ -546,8 +536,7 @@ void MainWindow::initialize() {
 
 void MainWindow::updateFonts(bool includePhonetic) {
     if(!startupReady)return;
-    // Only keys consumed by this UI/HTML renderer belong here. WPF-only keys,
-    // compatibility FontName fields and unrelated font files are not loaded.
+    // Only fonts referenced by the current UI/HTML renderer are loaded.
     const QString ui="Microsoft YaHei";
     const auto body=styleValue(settings.data,"font.doc.body","Microsoft YaHei");
     QSet<QString> families{ui,body,
@@ -668,7 +657,7 @@ void MainWindow::reloadConfig() {
     if(QFile::exists(themePath)&&!configWatcher->files().contains(themePath))configWatcher->addPath(themePath);
     QFile theme(QFile::exists(themePath)?themePath:QString(":/styles.qss"));
     const bool themeChanged=theme.open(QIODevice::ReadOnly)&&theme.readAll()!=appliedTheme;
-    auto sourceSettings=[](QJsonObject data){QJsonObject result;for(auto key:{"Provider","LibreUrl","ApiKey","ProtectedApiKey","username"})result.insert(key,data.value(key));QJsonObject ai;for(auto key:{"Enabled","ApiKey","Endpoint","Model","TimeoutSeconds","MaxTokens"})ai.insert(key,data.value("DeepSeek").toObject().value(key));result.insert("DeepSeek",ai);return result;};
+    auto sourceSettings=[](QJsonObject data){QJsonObject result;for(auto key:{"Provider","LibreUrl","ApiKey","username"})result.insert(key,data.value(key));QJsonObject ai;for(auto key:{"Enabled","ApiKey","Endpoint","Model","TimeoutSeconds","MaxTokens"})ai.insert(key,data.value("DeepSeek").toObject().value(key));result.insert("DeepSeek",ai);return result;};
     const auto oldSource=sourceSettings(settings.data);const bool oldAi=useDeepSeek();
     try {
         if(!settings.reload()&&!themeChanged)return;
@@ -1052,10 +1041,6 @@ void MainWindow::exportBook(){
     if(!initialized)return;QString path=QFileDialog::getSaveFileName(this,QStringLiteral("导出单词本"),QDir::homePath()+"/MyDict.csv",QStringLiteral("CSV 文件 (*.csv)"));if(path.isEmpty())return;auto db=database;QString search=filter->text().trimmed();bool only=true;
     background(this,[db,path,search,only]{db.exportCsv(path,search,only);return true;},[this](bool){toast(QStringLiteral("已导出单词本"));},[this](QString e){toast(e,true);});
 }
-void MainWindow::importBook(){
-    if(!initialized||pendingClose)return;QString path=QFileDialog::getOpenFileName(this,QStringLiteral("导入词库导出文件"),QDir::homePath(),QStringLiteral("MyDict 迁移文件 (*.ndjson *.jsonl);;所有文件 (*)"));if(path.isEmpty())return;auto db=database;++pendingWrites;
-    background(this,[db,path]()mutable{db.importEntries(path);return true;},[this](bool){writeFinished();dirty();toast(QStringLiteral("导入完成"));refreshBook();updateHistory();},[this](QString e){writeFinished();toast(e,true);refreshBook();});
-}
 void MainWindow::setStyle(const QString &key,double value){
     QJsonObject groups=settings.data.value("Styles").toObject();bool found=false;
     for(auto i=groups.begin();i!=groups.end();++i){if(!i.value().isObject())continue;auto group=i.value().toObject();if(group.contains(key)){group.insert(key,QString::number(value,'f',3));groups.insert(i.key(),group);found=true;break;}}
@@ -1096,9 +1081,7 @@ bool MainWindow::eventFilter(QObject *watched,QEvent *event){
         if(!isMaximized()){if(local.x()<5)edges|=Qt::LeftEdge;if(local.x()>width()-6)edges|=Qt::RightEdge;if(local.y()<5)edges|=Qt::TopEdge;if(local.y()>height()-6)edges|=Qt::BottomEdge;}
         bool titleDrag=watched==titleBar;
         if(edges||titleDrag){
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
             if(windowHandle()&&(edges?windowHandle()->startSystemResize(edges):windowHandle()->startSystemMove()))return true;
-#endif
             dragging=true;resizeEdges=edges;dragStart=global;dragGeometry=geometry();widget->grabMouse();return true;
         }
     }

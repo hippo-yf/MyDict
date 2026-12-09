@@ -450,7 +450,7 @@ private slots:
         }
         QVERIFY(input->width()>=120);window.grab().save(QCoreApplication::applicationDirPath()+"/../ui-compact-preview.png");
         QTest::mouseClick(window.findChild<QPushButton*>("bookTab"),Qt::LeftButton);
-        const QStringList bookControls{"bookFilter","bookPageJump","exportButton","bookMore","wordbook"};
+        const QStringList bookControls{"bookFilter","bookPageJump","exportButton","wordbook"};
         for(const auto &name:bookControls){
             auto *widget=window.findChild<QWidget*>(name);QVERIFY(widget);QVERIFY(widget->isVisible());
             QVERIFY2(window.rect().contains(QRect(widget->mapTo(&window,QPoint()),widget->size())),qPrintable(name));
@@ -519,10 +519,8 @@ private slots:
         auto ai=config.data.value("DeepSeek").toObject();ai.insert("Enabled",true);ai.insert("ApiKey","");config.data.insert("DeepSeek",ai);
         auto sync=config.data.value("CacheSync").toObject();sync.insert("Enabled",false);config.data.insert("CacheSync",sync);
         const QString nerd="CaskaydiaCove NFP";
-        // Compatibility fields and unused WPF keys must not register a local
-        // family merely because it is mentioned anywhere in settings.json.
-        config.data.insert("FontName",nerd);config.data.insert("DefinitionFontName",nerd);
-        for(const auto &key:QStringList{"font.settingswindow.window.1.fontfamily","font.about.body","font.doc.tabs","font.doc.phonetic"})fontStyle(config,key,nerd);
+        // A font setting must not register a family until it is actually used.
+        fontStyle(config,"font.doc.phonetic",nerd);
         const QString body=styleValue(config.data,"font.doc.body","Microsoft YaHei UI");QVERIFY(body!=nerd);config.save();
         const QString ui=styleValue(config.data,"font.mainwindow.window.1.fontfamily","Microsoft YaHei UI");
         const bool needsFallback=!shapesChinese(QFont(ui))||!shapesChinese(QFont(body));
@@ -539,8 +537,7 @@ private slots:
         QVERIFY(shapesChinese(window.font()));
         auto bodyCursor=browser->document()->find(QStringLiteral("输入中文或英文"));QVERIFY(!bodyCursor.isNull());QVERIFY(shapesChinese(bodyCursor.charFormat().font()));
 
-        // Even a real entry with POS tabs does not use the WPF-only tab font;
-        // an absent IPA field must not activate the configured phonetic family.
+        // An absent IPA field must not activate the configured phonetic family.
         input->setText("walk");QTRY_VERIFY(browser->toPlainText().contains("To move quickly"));
         QVERIFY(!browser->toPlainText().contains("/rʌn/"));QVERIFY(nerdFiles().isEmpty());
 

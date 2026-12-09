@@ -36,11 +36,7 @@ signals:
 protected:
     void showEvent(QShowEvent *event) override;
 #ifdef Q_OS_WIN
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     bool nativeEvent(const QByteArray &type, void *message, qintptr *result) override;
-#else
-    bool nativeEvent(const QByteArray &type, void *message, long *result) override;
-#endif
 #endif
     bool eventFilter(QObject *watched, QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
@@ -134,7 +130,6 @@ private:
     void toast(const QString &message, bool error = false);
     void runSync(bool pullOnly = false);
     void exportBook();
-    void importBook();
     void adjustTypography(double fontDelta, double lineDelta);
     void setStyle(const QString &key, double value);
 };

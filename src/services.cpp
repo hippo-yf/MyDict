@@ -201,7 +201,8 @@ QJsonObject OnlineService::parseDeepSeek(QString content,QString word,QJsonObjec
     QJsonObject record=emptyRecord(text(data,"word").trimmed().isEmpty()?word:text(data,"word"));
     record["Phonetic"]=text(data,"phonetic");record["Origin"]=text(data,"origin");record["Derived"]=stringList(value(data,"derived"));
     record["Forms"]=canonicalForms(value(data,"forms"));
-    QJsonArray groups=items(data,"meanings"),meanings;
+    QJsonArray groups,meanings;
+    if(items(data,"senses").isEmpty())error("DeepSeek result requires a senses array.");
     if(!items(data,"senses").isEmpty()){
         groups={};QStringList labels;
         for(const auto &raw:items(data,"senses")){
@@ -212,7 +213,7 @@ QJsonObject OnlineService::parseDeepSeek(QString content,QString word,QJsonObjec
     }
     for(int mi=0;mi<groups.size()&&mi<6;++mi){
         const auto group=groups.at(mi).toObject();QJsonArray senses;
-        auto defs=items(group,"definitions");if(defs.isEmpty())defs=items(group,"senses");
+        const auto defs=items(group,"definitions");
         for(int si=0;si<defs.size()&&si<12;++si){
             const auto def=defs.at(si).toObject();const auto english=text(def,"definition"),chinese=text(def,"chinese");
             if(english.trimmed().isEmpty()||chinese.trimmed().isEmpty())error("DeepSeek 结果缺少逐条中英文释义，请点击查询重试。");
@@ -224,7 +225,7 @@ QJsonObject OnlineService::parseDeepSeek(QString content,QString word,QJsonObjec
                     {"Segments",segments(ex,"segments",sentence)}});
             }
             senses.append(QJsonObject{{"Definition",english},{"Chinese",chinese},{"ChineseSource","DeepSeek"},
-                {"ChineseFailed",false},{"Example",examples.isEmpty()?text(def,"example"):examples.at(0).toObject().value("Text")},
+                {"ChineseFailed",false},
                 {"UsageNote",text(def,"usageNote")},{"DefinitionSegments",segments(def,"definitionSegments",english)},
                 {"Collocations",collocations(def)},{"Examples",examples}});
         }
@@ -259,7 +260,7 @@ QJsonObject OnlineService::parseFreeDictionary(QString word,QByteArray json) {
                 if(definition.trimmed().isEmpty())continue;QJsonArray examples;
                 if(!text(d,"example").isEmpty())examples.append(QJsonObject{{"Text",text(d,"example")},{"Chinese",""},{"Segments",QJsonArray()}});
                 senses.append(QJsonObject{{"Definition",definition},{"Chinese",""},{"ChineseSource",""},{"ChineseFailed",false},
-                    {"Example",text(d,"example")},{"UsageNote",""},{"DefinitionSegments",QJsonArray()},{"Collocations",QJsonArray()},{"Examples",examples}});
+                    {"UsageNote",""},{"DefinitionSegments",QJsonArray()},{"Collocations",QJsonArray()},{"Examples",examples}});
                 for(const auto &s:items(d,"synonyms"))synonyms.append(s);for(const auto &s:items(d,"antonyms"))antonyms.append(s);
             }
             if(!senses.isEmpty())meanings.append(QJsonObject{{"PartOfSpeech",text(m,"partOfSpeech")},{"Senses",senses},
@@ -326,7 +327,7 @@ void OnlineService::lookup(quint64 id,QString input,QJsonObject settings,bool us
 void OnlineService::request(const JobPtr &job,QUrl url,QByteArray body,
     QList<QPair<QByteArray,QByteArray>> headers,int timeoutMs,Response callback){
     if(!current(job))return;QNetworkRequest request(url);
-    request.setRawHeader("User-Agent","MyDict-Qt/1.5.1 (personal bilingual dictionary)");
+    request.setRawHeader("User-Agent","MyDict-Qt/" MYDICT_VERSION " (personal bilingual dictionary)");
     // Credential-bearing POSTs must not forward API secrets to a redirected
     // host. Public dictionary GETs may follow secure redirects.
     const bool credentials=!body.isNull();

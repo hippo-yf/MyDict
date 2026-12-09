@@ -71,7 +71,7 @@ private slots:
     void flatBilingualEntry();
     void markdownAndChinese();
     void invalidSegmentsDropFormatting();
-    void legacyMeanings();
+    void requiresCurrentSensesSchema();
     void invalidJsonAndSemanticErrors();
     void freeDictionary();
     void oneJsonCorrectionOnly();
@@ -111,9 +111,8 @@ void ServiceTests::invalidSegmentsDropFormatting(){
         const auto ex=entry.value("Record").toObject().value("Meanings").toArray().at(0).toObject().value("Senses").toArray().at(0).toObject().value("Examples").toArray().at(0).toObject();
         QVERIFY(ex.value("Segments").toArray().isEmpty());QCOMPARE(ex.value("Text").toString(),QString("She went home."));
     }
-void ServiceTests::legacyMeanings(){
-        const auto entry=OnlineService::parseDeepSeek(R"({"translation":"\u5bb6","meanings":[{"partOfSpeech":"noun","definitions":[{"definition":"A place to live.","chinese":"\u5c45\u6240\u3002"}]}]})","home",options());
-        QCOMPARE(entry.value("Record").toObject().value("Meanings").toArray().size(),1);
+void ServiceTests::requiresCurrentSensesSchema(){
+        QVERIFY_EXCEPTION_THROWN(OnlineService::parseDeepSeek(R"({"translation":"home","meanings":[]})","home",options()),std::runtime_error);
     }
 void ServiceTests::invalidJsonAndSemanticErrors(){
         QVERIFY_EXCEPTION_THROWN(OnlineService::parseDeepSeek("{incomplete","go",options()),std::runtime_error);

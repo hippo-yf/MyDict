@@ -16,7 +16,6 @@ int main(int argc,char **argv) {
     app.setOrganizationName("hippo-yf"); app.setApplicationName("MyDictQt"); app.setApplicationVersion(MYDICT_VERSION);
     QCommandLineParser p; p.addHelpOption(); p.addVersionOption();
     p.addOption({"data-dir",QStringLiteral("settings.json 所在目录"),"directory"});
-    p.addOption({"import-json",QStringLiteral("导入 C# 导出的 mydict-portable-v1 NDJSON"),"file"});
     p.addOption({"export-csv",QStringLiteral("导出当前词库 CSV"),"file"});
     p.addOption({"import-wordbook",QStringLiteral("通过 DeepSeek 导入编号词本并收藏"),"file"});
     p.addOption({"concurrency",QStringLiteral("并发查询数 1–32"),"count","1"});
@@ -49,11 +48,10 @@ int main(int argc,char **argv) {
         }
         db.initialize();
         if(p.isSet("daily-word")){auto article=MyDict::DailyWord::generate(db,settings.data,std::make_shared<std::atomic_bool>(false));article=MyDict::DailyWord::enrichSummary(db,article,settings.data,std::make_shared<std::atomic_bool>(false));article=MyDict::DailyWord::enrichImage(db,article,settings.data,std::make_shared<std::atomic_bool>(false));fprintf(stdout,"Daily word: %s %s\n",qPrintable(article.value("Date").toString()),qPrintable(article.value("Word").toString()));return 0;}
-        if(p.isSet("import-json")) {db.importEntries(p.value("import-json"));qInfo()<<"Import complete.";}
         if(p.isSet("export-csv")) {db.exportCsv(p.value("export-csv"),{},p.isSet("favorites-only"));qInfo()<<"Export complete.";}
         if(p.isSet("sync")) qInfo().noquote()<<MyDict::CacheSync::run(settings.directory,settings.data,db.path(),settings.username(),false);
         if(p.isSet("check")) qInfo().noquote()<<QStringLiteral("Qt SQLite 词条：%1；收藏：%2；revision：%3").arg(db.page({},false,0,1).total).arg(db.page({},true,0,1).total).arg(db.revision());
-        if(!p.isSet("check")&&!p.isSet("import-json")&&!p.isSet("export-csv")&&!p.isSet("sync")) p.showHelp();
+        if(!p.isSet("check")&&!p.isSet("export-csv")&&!p.isSet("sync")) p.showHelp();
         return 0;
     }catch(const std::exception &e){fprintf(stderr,"%s\n",e.what());return 1;}
 }

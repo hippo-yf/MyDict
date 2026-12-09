@@ -245,7 +245,6 @@ public:
                     if (!collocations.isEmpty()) out += relation("搭配", collocations.join(" · "));
                     if (settings.value("ShowExamples").toBool(true)) {
                         auto examples = sense.value("Examples").toArray();
-                        if (examples.isEmpty() && !sense.value("Example").toString().isEmpty()) examples.append(QJsonObject{{"Text", sense.value("Example")}});
                         for (auto value : examples) {
                             auto example = value.toObject();
                             const auto marker = "<span style=\"color:#BADCF5;font-family:\'" + font("font.doc.body", "Microsoft YaHei") + "\';font-size:" + QString::number(14 * scale) + "px;font-style:normal;font-weight:400\">│ </span>";

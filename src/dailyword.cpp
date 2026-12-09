@@ -201,27 +201,10 @@ QJsonArray DailyWord::validateSummary(QJsonArray rows,QString original){
 }
 QJsonObject DailyWord::enrichSummary(Database db,QJsonObject article,QJsonObject settings,std::shared_ptr<std::atomic_bool> canceled){
     if(article.value("SummaryVersion").toInt()>=2)return article;
-    // Old feeds merged a punctuation-free standfirst into the sentence list.
-    // Keep it as source metadata, not as an incomplete numbered sentence.
-    if(article.value("SummaryVersion").toInt()==1){
-        auto rows=article.value("SummarySentences").toArray();auto source=article.value("Source").toObject();
-        if(rows.size()>1&&!QRegularExpression("[.!?][\"’”']*$").match(rows.first().toObject().value("Text").toString().trimmed()).hasMatch()){
-            source.insert("SummaryLead",rows.first().toObject().value("Text"));rows.removeAt(0);
-        }
-        article.insert("Source",source);article.insert("SummarySentences",rows);article.insert("SummaryVersion",2);article.insert("SummaryUpdatedAt",QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));db.saveDailyArticle(article);return db.dailyArticle(article.value("Date").toString());
-    }
     const auto options=settings.value("DailyWord").toObject();auto ai=settings.value("DeepSeek").toObject();
     if(!options.value("Enabled").toBool(true)||ai.value("ApiKey").toString().trimmed().isEmpty())return article;
     if(!options.value("Model").toString().isEmpty())ai.insert("Model",options.value("Model"));
     auto source=article.value("Source").toObject();
-    // Older caches limited RSS descriptions to 1200 characters. Recover the
-    // complete description when the exact same article is still in its feed.
-    if(!source.value("SummaryComplete").toBool()&&source.value("Summary").toString().size()==1200){
-        for(auto value:options.value("Feeds").toArray()){auto feed=value.toObject();if(feed.value("Name")!=source.value("Source"))continue;
-            try{auto articles=parseFeed(request(QUrl(feed.value("Url").toString()),{},{},15000,canceled),feed,QDateTime::currentDateTimeUtc());for(auto v:articles)if(v.toObject().value("Url")==source.value("Url")){source=v.toObject();break;}}catch(const std::exception &){check(canceled);}
-        }
-    }
-    if(!source.value("SummaryComplete").toBool()&&source.value("Summary").toString().size()==1200)fail("旧缓存中的摘要曾被截断，当前 RSS 无法恢复完整原文，暂不生成不完整的翻译。");
     QString original=source.value("SummaryBody").toString();if(original.isEmpty())original=source.value("Summary").toString();original.remove(QRegularExpression("Continue reading.*$",QRegularExpression::CaseInsensitiveOption));original=original.trimmed();
     if(original.isEmpty())return article;
     const auto day=today(settings);db.beginDailyRequest(day,options.value("MaxRequestsPerDay").toInt(2),true);

@@ -62,7 +62,6 @@ public:
     void setFavorite(QString word, QString pair, bool favorite);
     void saveFavorite(QJsonObject entry);
     void recordImportError(QString word, QString error);
-    bool remove(qint64 id); // Compatibility API: always false; cached words cannot be deleted.
     BookPage page(QString filter, bool favoritesOnly, int offset, int limit = 50) const;
     ReviewQuestion reviewQuestion(bool sentenceMode = false) const;
     // selected == -1 records "not familiar" as an incorrect answer.
@@ -78,18 +77,15 @@ public:
     HistorySelection navigateForSource(int direction, bool deepSeek);
     bool canNavigate(int direction) const;
     void exportCsv(QString path, QString filter, bool favoritesOnly) const;
-    // Streamed NDJSON mydict-portable-v1, emitted by Export-Legacy.cs.
-    void importEntries(QString jsonPath);
-    // Shared mydict-json-v1 and old qt-json-v1 snapshots are read-only inputs.
-    // C# binary XML must first be converted by an updated C# client.
+    // Current SQLite snapshots are read-only merge inputs.
     void mergeFrom(QString sqlitePath);
-    static bool isJsonSnapshot(QString sqlitePath);
     void backupTo(QString path) const;
+    // Stable word batches (up to 1000), plus weights, favorites and daily files.
+    QStringList backupShards(QString directory) const;
     qint64 revision() const;
     qint64 syncedRevision() const;
     void markSynced(qint64 revision);
 private:
     QString filePath, user;
-    void migrateLocalQt();
 };
 } // namespace MyDict

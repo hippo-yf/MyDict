@@ -19,10 +19,6 @@ int main(int argc,char **argv) {
     if(platform.isEmpty()||platform=="windows")
         qputenv("QT_QPA_PLATFORM","windows:fontengine=freetype");
 #endif
-#if QT_VERSION < QT_VERSION_CHECK(6,0,0)
-    QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
-    QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
-#endif
     QApplication app(argc,argv);
     Q_INIT_RESOURCE(resources);
     QCoreApplication::setOrganizationName("hippo-yf");

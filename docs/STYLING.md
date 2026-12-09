@@ -61,6 +61,5 @@ QLabel#partOfSpeechLabel:hover {
 
 Ctrl +/- 同时更新 JSON 中的释义缩放和 QSS 中的单词本字号；Ctrl [/] 同时更新释义行距与单词本最小行高。快捷键不会向 JSON 写回已迁出的单词本样式字段。
 
-旧版配置可运行 `python tools/Migrate-Styles.py --data-dir bin` 迁移：保留现有字体和尺寸，先写入 QSS，再移除 JSON 中的旧控件字段。原 JSON 保存为 `settings.json.bak`；功能配置和词库不会变化。
 
 窗口布局、图标绘制、点击行为和文字基线算法仍由 C++ 控制。编辑时保持合法 QSS 语法；Qt 对无法识别的属性或规则可能忽略并输出日志。

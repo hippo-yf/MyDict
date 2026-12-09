@@ -62,16 +62,14 @@ private slots:
         QVERIFY_THROWS_EXCEPTION(std::runtime_error,DailyWord::validateSummary(rows,"Birds fly. They migrate. A missing sentence."));
         auto bad=rows;auto first=bad[0].toObject();first.insert("Segments",QJsonArray());bad[0]=first;QVERIFY_THROWS_EXCEPTION(std::runtime_error,DailyWord::validateSummary(bad,"Birds fly. They migrate."));
         QTemporaryDir temp;Database a(temp.filePath("a.sqlite"),"daily"),b(temp.filePath("b.sqlite"),"daily");a.initialize();b.initialize();auto old=DailyWord::validate(response(),sources(),{},offlineSettings());a.saveDailyArticle(old);b.saveDailyArticle(old);
-        auto enriched=old;enriched.insert("SummarySentences",rows);enriched.insert("SummaryVersion",1);enriched.insert("SummaryUpdatedAt",QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));a.saveDailyArticle(enriched);a.saveDailyArticle(old);QCOMPARE(a.dailyArticle(),enriched);b.mergeFrom(a.path());QCOMPARE(b.dailyArticle(),enriched);
+        auto enriched=old;enriched.insert("SummarySentences",rows);enriched.insert("SummaryVersion",2);enriched.insert("SummaryUpdatedAt",QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));a.saveDailyArticle(enriched);a.saveDailyArticle(old);QCOMPARE(a.dailyArticle(),enriched);b.mergeFrom(a.path());QCOMPARE(b.dailyArticle(),enriched);
         auto html=EntryRenderer::daily(enriched,offlineSettings());QTextDocument doc;doc.setHtml(html);QVERIFY(doc.toPlainText().contains(QStringLiteral("鸟会飞。")));QVERIFY(doc.toPlainText().contains("They migrate."));QVERIFY(!doc.toPlainText().contains(QStringLiteral("原文摘要")));
     }
     void standfirstIsNotNumberedSentence(){
         const auto now=QDateTime::currentDateTimeUtc();
         const auto xml=("<rss><channel><item><title>Test</title><description><![CDATA[<p>A short news teaser</p><p>Birds fly. They migrate.</p><p>Continue reading...</p>]]></description><link>https://example.org/news</link><pubDate>"+now.toString(Qt::RFC2822Date)+"</pubDate></item></channel></rss>").toUtf8();
         auto feed=DailyWord::parseFeed(xml,{},now);QCOMPARE(feed.size(),1);QCOMPARE(feed[0].toObject().value("SummaryBody").toString(),QString("Birds fly. They migrate."));QCOMPARE(feed[0].toObject().value("SummaryLead").toString(),QString("A short news teaser"));
-        QTemporaryDir temp;Database db(temp.filePath("a.sqlite"),"daily");db.initialize();auto article=DailyWord::validate(response(),sources(),{},offlineSettings());article.insert("SummaryVersion",1);article.insert("SummarySentences",QJsonArray{QJsonObject{{"Text","A short news teaser"},{"Chinese","简短导语"}},QJsonObject{{"Text","Birds fly."},{"Chinese","鸟会飞。"}}});db.saveDailyArticle(article);
-        auto upgraded=DailyWord::enrichSummary(db,article,offlineSettings(),std::make_shared<std::atomic_bool>(false));QCOMPARE(upgraded.value("SummaryVersion").toInt(),2);QCOMPARE(upgraded.value("SummarySentences").toArray().size(),1);QCOMPARE(upgraded.value("Source").toObject().value("SummaryLead").toString(),QString("A short news teaser"));
-        QTextDocument rendered;rendered.setHtml(EntryRenderer::daily(upgraded,offlineSettings()));QVERIFY(rendered.toPlainText().simplified().contains("1 │ Birds fly."));QVERIFY(!rendered.toPlainText().contains("A short news teaser"));
+
     }
     void cacheLeaseAndSync(){
         QTemporaryDir temp;Database a(temp.filePath("a.sqlite"),"daily"),b(temp.filePath("b.sqlite"),"daily");a.initialize();b.initialize();auto article=DailyWord::validate(response(),sources(),{},offlineSettings());auto day=article.value("Date").toString();

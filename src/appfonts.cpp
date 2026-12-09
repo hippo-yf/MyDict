@@ -93,7 +93,7 @@ QString decodeName(QByteArray bytes,int platform,int encoding) {
     } else if(platform==2 && encoding==0) {
         for(char c:bytes)if(quint8(c)>=128)return {};
         result=QString::fromLatin1(bytes);
-    } else return {}; // Unsupported legacy code pages are not guessed as UTF-8.
+    } else return {}; // Unsupported code pages are not guessed as UTF-8.
     while(result.endsWith(QChar(0)))result.chop(1);
     result=result.trimmed().normalized(QString::NormalizationForm_C);
     if(result.isEmpty() || result.size()>512)return {};
@@ -292,23 +292,12 @@ QFont AppFonts::styledFont(QFont font) {
     // supplied by the selected local files rather than a same-weight impostor.
     const auto family=QFontInfo(font).family();
     QString best;int bestScore=1000000;
-#if QT_VERSION >= QT_VERSION_CHECK(6,0,0)
     const auto styles=QFontDatabase::styles(family);
-#else
-    const QFontDatabase database;
-    const auto styles=database.styles(family);
-#endif
     for(const auto &style:styles){
         if(!localStyles.contains(style))continue;
-#if QT_VERSION >= QT_VERSION_CHECK(6,0,0)
         const int weight=QFontDatabase::weight(family,style);
         if(!QFontDatabase::italic(family,style)||weight<=QFont::Medium)continue;
         const auto candidate=QFontDatabase::font(family,style,12);
-#else
-        const int weight=database.weight(family,style);
-        if(!database.italic(family,style)||weight<=QFont::Medium)continue;
-        const auto candidate=database.font(family,style,12);
-#endif
         const int score=qAbs(weight-int(font.weight()))*1000+qAbs(candidate.stretch()-font.stretch());
         if(score<bestScore){best=style;bestScore=score;}
     }

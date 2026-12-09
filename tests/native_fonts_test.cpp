@@ -239,11 +239,7 @@ private slots:
         QJsonObject styleCatalog;
         for(const auto &family:QStringList{AppFonts::resolve(Nerd)}){
             QJsonArray styles;
-#if QT_VERSION >= QT_VERSION_CHECK(6,0,0)
             for(const auto &style:QFontDatabase::styles(family))styles.append(QJsonObject{{"name",style},{"weight",QFontDatabase::weight(family,style)},{"italic",QFontDatabase::italic(family,style)}});
-#else
-            QFontDatabase fonts;for(const auto &style:fonts.styles(family))styles.append(QJsonObject{{"name",style},{"weight",fonts.weight(family,style)},{"italic",fonts.italic(family,style)}});
-#endif
             styleCatalog.insert(family,styles);
         }
         report.insert("nerdStyleCatalog",styleCatalog);
@@ -287,11 +283,7 @@ private slots:
         QList<Raster> weights;QJsonArray notoReports;
         for(int weight:QList<int>{100,400,700}){
             QFont font(AppFonts::resolve(Noto));font.setPixelSize(36);font.setWeight(QFont::Normal);
-#if QT_VERSION >= QT_VERSION_CHECK(6,7,0)
             font.setVariableAxis(QFont::Tag("wght"),float(weight));
-#else
-            QSKIP("Native variable-axis QA requires Qt 6.8 or later.");
-#endif
             auto raw=QRawFont::fromFont(font);
             QVERIFY(raw.isValid());QVERIFY(raw.familyName().contains("Noto",Qt::CaseInsensitive));QVERIFY(!raw.fontTable("fvar").isEmpty());
             auto rendered=raster(QStringLiteral("拾词查询收藏释义 中文解释与例句 Aa 0123"),font,dpr);QVERIFY(rendered.details.value("valid").toBool());QVERIFY(rendered.ink>0);
@@ -321,9 +313,6 @@ private slots:
 int main(int argc,char **argv) {
     requestedPlatform=qEnvironmentVariable("QT_QPA_PLATFORM");
     for(int i=1;i+1<argc;++i)if(QByteArray(argv[i])=="-platform")requestedPlatform=QString::fromLocal8Bit(argv[i+1]);
-#if QT_VERSION < QT_VERSION_CHECK(6,0,0)
-    QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
-#endif
     QApplication app(argc,argv);app.setStyle("Fusion");NativeFontsTest test;return QTest::qExec(&test,argc,argv);
 }
 #include "native_fonts_test.moc"

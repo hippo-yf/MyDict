@@ -10,11 +10,7 @@
 
 namespace MyDict {
 static QPoint globalMouse(QMouseEvent *e) {
-#if QT_VERSION >= QT_VERSION_CHECK(6,0,0)
     return e->globalPosition().toPoint();
-#else
-    return e->globalPos();
-#endif
 }
 BirdPet::BirdPet(QWidget *owner):QWidget(owner,Qt::Tool|Qt::FramelessWindowHint|Qt::WindowDoesNotAcceptFocus),host(owner){
     setObjectName("birdPet");setAttribute(Qt::WA_TranslucentBackground);setAttribute(Qt::WA_ShowWithoutActivating);
