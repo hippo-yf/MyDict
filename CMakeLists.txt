@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(MyDictQt VERSION 1.9.0 LANGUAGES CXX)
+project(MyDictQt VERSION 1.9.1 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -87,6 +87,22 @@ if(BUILD_TESTING)
   endif()
 endif()
 install(TARGETS MyDictQt MyDictTool BUNDLE DESTINATION . RUNTIME DESTINATION bin)
+# Keep tools beside bin/ on every platform. Only ship public scripts and notes.
+install(PROGRAMS
+  tools/copy-word-cache.py
+  tools/macos-icon.sh
+  tools/package-qt.py
+  tools/smoke-package.py
+  DESTINATION tools)
+install(FILES
+  tools/README.md
+  tools/Batch-Lookup.cmd
+  tools/Batch-Lookup.ps1
+  tools/Format-Styles.py
+  tools/Measure-Memory.ps1
+  tools/Package-Qt.ps1
+  tools/Update-RunDirectory.ps1
+  DESTINATION tools)
 if(APPLE)
   set(MYDICT_ASSETS "MyDictQt.app/Contents/Resources")
 else()

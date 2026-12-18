@@ -1,128 +1,100 @@
 # 拾词 MyDict
 
-跨平台中英词典，使用 C++17、Qt 6.8+、SQLite 和 CMake，支持 Windows、macOS、Linux。作者 **Yance Feng & Codex**，源码使用 MIT 许可。
+拾词是一款适用于 Windows、macOS 和 Linux 的中英词典。它能自动识别中英文，按词义展示音标、词形和双语例句，还能用收藏的单词生成复习题。
 
-支持逐义双语释义、DeepSeek、普通在线词典、收藏、查询历史、复习、每日文章、编号词本导入和 Gitee 分片同步。
+[下载拾词 1.9.1](https://github.com/hippo-yf/MyDict/releases/tag/qt-v1.9.1) · [版本说明](docs/RELEASE-1.9.1.md) · [配置示例](settings.qt.example.json) · [工具说明](tools/README.md)
 
-## 下载与运行
+## 快速开始
 
-AI 查词默认使用 DeepSeek。使用电信天翼 AI 时，在 `settings.json` 中将 `AIProvider` 改为 `TeleAI`，填写独立的 `TeleAI.ApiKey`；默认模型为 `xing4.1-preview`。所有大模型查询结果统一记录为 `DeepSeek`，同时保存实际接口地址和模型。该选项仅控制 AI 查词，每日文章仍使用原 DeepSeek 配置。
+下载对应平台的压缩包，完整解压后启动程序。首次运行会在数据目录中创建 `settings.json` 和本地词库。可用启动参数 `--data-dir` 指定其他目录。
 
-[Qt 1.9.0 发布页](https://github.com/hippo-yf/MyDict/releases/tag/qt-v1.9.0) 提供 Windows x64、Linux x64 和 macOS arm64 / x64 程序包。发布说明见 [1.9.0 更新记录](docs/RELEASE-1.9.0.md)。
+| 平台 | 启动程序 | 默认数据目录 |
+| --- | --- | --- |
+| Windows | 双击 `bin/MyDictQt.exe` | 解压目录下的 `bin/` |
+| macOS | 打开 `MyDictQt.app` | `~/Library/Application Support/hippo-yf/MyDictQt/` |
+| Linux | 在解压目录运行 `./MyDictQt` | `~/.local/share/hippo-yf/MyDictQt/` |
 
-本地开发运行目录为 `bin/`：
+首次查词无需密钥。联网后输入 `take off`，稍等片刻即可查看释义。点击输入框右侧的图标切换模式。
 
-```text
-bin/
-├─ MyDictQt.exe
-├─ MyDictTool.exe
-├─ settings.json
-├─ styles.qss
-├─ profiles/<username>/words-shared.sqlite
-└─ cache-sync/<username>/
+- **地球图标 · 在线词典（默认）**　优先显示缓存，未命中时自动联网查询。
+- **蓝色鲸鱼 · AI 查词**　输入时只读缓存。按回车或点击「查询」可调用模型，已有 AI 释义时会先询问是否更新。
+
+在 AI 模式下，点击例句中的生词或通过剪贴板查词时，如果没有缓存，程序会自动调用模型。
+
+## 导入 4 万多条 AI 释义（可选）
+
+我已将查好的单词和短语整理到 [MyDict-Cache](https://gitee.com/hippo-yf/MyDict-Cache)。导入后切换到蓝色鲸鱼，输入单词即可查看已有释义，**无需 API Key，也不消耗 Token**。
+
+先启动一次拾词再退出，准备好 Git 和 Python 3。复制脚本随 1.9.1 程序包放在 `tools/` 目录中。
+
+Windows 用户在解压目录打开终端，运行以下命令。macOS、Linux 或自定义数据目录的用户可参考[各平台复制命令](tools/README.md)。
+
+```sh
+git clone --depth 1 https://gitee.com/hippo-yf/MyDict-Cache.git MyDict-Cache
+python tools/copy-word-cache.py MyDict-Cache/yance --data-dir bin
 ```
 
-Windows 默认使用程序目录保存数据；macOS / Linux 默认使用系统用户数据目录。可通过 `--data-dir` 指定独立目录。
+`yance` 是来源目录，无需更改自己的用户名或开启同步。脚本只补充缺少的 AI 释义，不会自动收藏或改变复习记录。更新时先退出拾词，运行 `git -C MyDict-Cache pull --ff-only`，再执行第二条命令。
+
+## 日常使用
+
+| 想做什么 | 操作 |
+| --- | --- |
+| 连续查词 | 点击释义或例句中的英文单词继续查词。用输入框左侧的箭头或 `Alt+←`、`Alt+→` 回看历史。 |
+| 剪贴板查词 | 打开查词栏的剪贴板开关，在其他应用中复制英文单词或短语即可查询。 |
+| 收藏与导出 | 点击星标收藏。「单词本」只显示收藏，可按单词或释义筛选，也可导出 CSV。取消收藏仍保留查词缓存。 |
+| 复习 | 在「单词本」点击「复习」，选择「释义选择」或「选词填空」。答错或点击「不太熟」的词更容易再次出现。中途切到「查词」后，返回「单词本」可继续答题。 |
+| 阅读今日词汇 | 在「今日词汇」浏览往期内容。点击「生成 / 重试」会先同步，当天没有缓存时才调用 DeepSeek 生成新闻讲解和双语例句。 |
+| 调整字号和行距 | 按住 `Ctrl`，用 `+`、`-` 调整字号，用 `[`、`]` 调整行距。 |
+
+## 主要设置
+
+用文本编辑器打开数据目录中的 `settings.json`，参考字段旁的 `_说明` 修改，保存后自动生效。密钥只需填在本机，请勿分享含密钥的配置文件。
+
+| 设置位置 | 用法 |
+| --- | --- |
+| `02_查询设置` | `Provider` 默认选用 `MyMemory`，也可选 `LibreTranslate`。`DelayMs` 是停止输入后的等待时间，默认 650 毫秒。`ShowExamples` 和 `ShowDerived` 控制例句与派生词显示。 |
+| `03_窗口设置` | 窗口位置和大小自动保存。点击顶部图钉切换置顶，点击鹦鹉图标显示或隐藏动画。 |
+| `DeepSeek` | `Enabled` 对应 AI 查词开关，默认关闭。要用 DeepSeek 查询新词，请填写本组的 `ApiKey`，用 `Model` 选择模型。 |
+| `AIProvider`、`TeleAI` | 默认 AI 服务是 `DeepSeek`。使用天翼 AI 时，将 `AIProvider` 改为 `TeleAI` 并填写 `TeleAI.ApiKey`，默认模型为 `xing4.1-preview`。两种服务共用 AI 释义缓存。 |
+| `ClipboardLookup` | `Enabled` 默认关闭。`Patterns` 可设置多个正则表达式，复制的文本完整匹配任意一条就会触发查询。 |
+| `01_基本设置`、`CacheSync` | 同步默认关闭。各设备使用相同的 `username`，将 `Repository` 设为自己有读写权限的 Gitee SSH 仓库，再将 `CacheSync.Enabled` 设为 `true`。详见[共享词库说明](docs/SHARED_WORDBOOK.md)。 |
+| `DailyWord` | 生成今日词汇需开启词库同步并配置 `DeepSeek.ApiKey`。`Difficulty` 控制选词难度，`MaxRequestsPerDay` 限制每天的请求次数。 |
+
+窗口、按钮和单词本的外观在 [`styles.qss`](styles.qss) 中调整，释义字体和排版在 `settings.json` 的 `Styles` 中调整。详见[样式配置](docs/STYLING.md)。
+
+## 界面预览
+
+以下截图来自 Qt 1.8.2。
 
 | 查词 | 单词本 |
 | --- | --- |
 | ![查词](screenshots/qt-main.png) | ![单词本](screenshots/qt-words.png) |
 
-| 复习 | 每日文章 |
+| 复习 | 今日词汇 |
 | --- | --- |
-| ![复习](screenshots/qt-review.png) | ![每日文章](screenshots/qt-daily.png) |
+| ![选词填空](screenshots/qt-review.png) | ![今日词汇](screenshots/qt-daily.png) |
 
-## 构建
+[批量查询与失败重试](docs/BATCH-LOOKUP.md) · [考试与牛津词表](vocabulary-downloads/) · [跨平台构建和测试](https://github.com/hippo-yf/MyDict/actions/workflows/qt-build.yml)
 
-使用 [environment.yml](environment.yml) 安装依赖。Windows 需要 Visual Studio 2022 C++ 桌面开发工具，macOS 需要 Xcode 命令行工具，Linux 需要 C++17 编译器。
+<details>
+<summary>从源码构建</summary>
+
+项目使用 C++17、Qt 6.8+、SQLite 和 CMake。安装 Conda 和对应平台的编译工具后，在源码根目录创建环境。
 
 ```sh
 conda env create -f environment.yml
 conda activate mydict-qt
 ```
 
-Windows：
+Windows 使用 Visual Studio 2022 的 C++ 桌面开发工具。在 PowerShell 中运行以下命令，去掉 `-Package` 可跳过打包。构建脚本增量更新 `bin/`，保留已有设置和词库。
 
 ```powershell
-.\build-qt.ps1 -QtPrefix $env:CONDA_PREFIX
-# 同时生成便携包
 .\build-qt.ps1 -QtPrefix $env:CONDA_PREFIX -Package
 ```
 
-构建脚本运行测试并增量更新 `bin/`，保留个人设置、词库和已有 QSS。默认构建目录为 `build/windows-root`。
+macOS 安装 Xcode 命令行工具，Linux 安装 C++17 编译器，然后运行 `bash build-qt.sh`。
 
-macOS / Linux：
+</details>
 
-```sh
-./build-qt.sh
-```
-
-也可使用 CMake；Windows 的 Qt 前缀为 Conda 环境下的 `Library`：
-
-```sh
-cmake -S . -B build/local -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" -DBUILD_TESTING=ON
-cmake --build build/local --parallel
-ctest --test-dir build/local --output-on-failure
-```
-
-[GitHub Actions](https://github.com/hippo-yf/MyDict/actions/workflows/qt-build.yml) 提供三平台构建、测试和打包。
-
-## 配置与查词
-
-首次启动生成 `settings.json`，参考 [配置示例](settings.qt.example.json)。同一个人在各设备使用相同 `username` 和 `CacheSync.Repository`；其他用户使用不同身份。`username` 不是 Gitee 登录名，留空生成本机身份。
-
-DeepSeek 和 Gitee 同步默认关闭，按需配置本机 API Key 和 SSH 权限。普通在线来源包括 MyMemory、LibreTranslate、Free Dictionary API 和 Wiktionary。DeepSeek 模式优先读取缓存，手动查询可调用 API；已有释义再次查询需要确认。
-
-本地 SQLite 保存词条、各来源释义、收藏、复习状态、每日文章和查询历史。载荷格式为 `mydict-json-v1`，BLOB 使用 `MYDICT-JSON1` 加换行前缀及 UTF-8 JSON。词条按规范化词头和翻译方向区分，各来源保留独立查询时间。取消收藏保留释义缓存。
-
-当前程序只读取当前格式的本地数据库和同步分片。查询历史、导入错误、请求限额及界面状态留在本机。后台执行数据库操作、分页、导出和同步，避免阻塞窗口。
-
-界面外观编辑 `styles.qss`，释义排版编辑 `settings.json` 的 `Styles`，保存后热更新。详见 [样式配置](docs/STYLING.md)。字体按实际显示需求加载，个人字体放在 `fonts/local/`。
-
-## 编号词本导入与导出
-
-`MyDictTool` 可读取编号词本，通过 DeepSeek 查询并收藏；需要本机 API Key。先使用 `--dry-run` 检查输入：
-
-```sh
-MyDictTool --data-dir /path/to/data --import-wordbook /path/to/words.txt --dry-run
-MyDictTool --data-dir /path/to/data --import-wordbook /path/to/words.txt --concurrency 2 --delay-ms 1500
-MyDictTool --data-dir /path/to/data --export-csv /path/to/words.csv --favorites-only
-MyDictTool --data-dir /path/to/data --check
-```
-
-导入默认复用已有 DeepSeek 释义，失败会记录到本地数据库；`--force-refresh` 会重新调用 API。完整参数见 `MyDictTool --help`。界面提供单词本 CSV 导出。
-
-## Gitee 缓存同步
-
-配置见 [共享词库说明](docs/SHARED_WORDBOOK.md) 和 [共享用户示例](configs/shared-user.example.json)。各设备交替使用，启动自动只拉取；本地变更约 30 分钟后批量同步，顶部“同步”可立即执行。关闭程序取消网络等待，本地已提交事务保留。
-
-本地与 Gitee 使用同一层用户名目录：
-
-```text
-cache-sync/                 # Gitee 根目录不含这一层
-├─ .git/                    # 本地同步元数据
-└─ yance/
-   ├─ words-000001.sqlite   # 最多 1000 个词及其全部释义来源
-   ├─ words-000002.sqlite   # 后续词条分片
-   ├─ weights.sqlite       # 复习权重、作答计数
-   ├─ favorites.sqlite     # 收藏状态
-   └─ daily.sqlite         # 每日文章
-```
-
-词条所在分片保持稳定，新词追加到末片或新片。复习、收藏、每日文章分别更新独立文件；释义更新只改变对应词条分片。内容未变化的文件不重写，重复同步不产生空提交。全部文件从同一本地读事务生成，以一次 Git 提交发布。
-
-同步只读取 `<username>/words-*.sqlite`、`weights.sqlite`、`favorites.sqlite` 和 `daily.sqlite`，不会扫描其他目录或自动转换其他格式。不同用户互不合并，不同步 API Key、SSH 私钥或设置文件。
-
-首次拉取仅下载最新快照，后续增量拉取。网络操作最多等待 5 分钟，其他 Git 操作最多 45 秒。失败追加到数据目录中的 `cache-sync.log`，每行 JSON 记录 UTC 时间、用户、操作及错误详情。正常关闭导致的取消不记为失败。
-
-## 复习与每日文章
-
-复习从收藏中选词，支持选义和例句填空；作答影响权重与计数。单词本按复习状态排序，查询历史可前后导航。
-
-每日文章由用户手动生成，先同步并复用已有内容，再按配置选择新闻来源、生成释义、逐句翻译和语法标注。文章及图片保存在 `daily.sqlite` 对应的数据表中；查看专题可收藏对应词条，在单词本取消收藏不会删除缓存。
-
-## 测试与许可
-
-测试覆盖存储、来源切换、同步分片、权重与收藏更新隔离、空库恢复、导入、每日文章、字体和界面。`tools/smoke-package.py` 使用临时数据验证便携包。
-
-许可见 [LICENSE](LICENSE)、[QT-NOTICES.md](QT-NOTICES.md) 和 `third-party-licenses`。不要提交个人设置、数据库、日志、API Key 或 SSH 私钥。
+作者 **Yance Feng & Codex** · [MIT 许可](LICENSE) · [Qt 及第三方许可](QT-NOTICES.md)

@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([string]$QtPrefix = $env:CONDA_PREFIX, [string]$BuildDirectory = 'build/windows-root', [ValidateSet('Release','Debug')][string]$Configuration = 'Release', [switch]$SkipTests, [switch]$Package)
 $ErrorActionPreference='Stop'
 $projectRoot=$PSScriptRoot

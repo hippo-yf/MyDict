@@ -42,6 +42,7 @@ cache-sync/
 /.conda/
 /CMakeUserPresets.json
 *.log
+*.failed.txt
 *.ndjson
 !/tests/*_test.cpp
 
