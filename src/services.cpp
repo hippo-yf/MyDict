@@ -296,13 +296,18 @@ void OnlineService::cancel(){
     const auto replies=old->replies;old->replies.clear();for(auto reply:replies)reply->abort();
 }
 void OnlineService::fail(const JobPtr &job,QString message){
+    if(job&&job->settings.value("AIProvider").toString()=="TeleAI")message.replace("DeepSeek","TeleAI");
     if(!current(job))return;const auto id=job->id;cancel();emit failed(id,message);
 }
 void OnlineService::finish(const JobPtr &job){
+    if(job&&job->deep&&job->settings.value("AIProvider").toString()=="TeleAI"){
+        job->entry.insert("TranslationUrl",job->settings.value("TeleAI").toObject().value("Endpoint"));
+    }
     if(!current(job))return;job->entry["Details"]=details(job->entry);
     const auto entry=job->entry;const auto id=job->id;cancel();emit ready(id,entry);
 }
 void OnlineService::lookup(quint64 id,QString input,QJsonObject settings,bool useDeepSeek){
+    if(useDeepSeek&&settings.value("AIProvider").toString()=="TeleAI")settings.insert("DeepSeek",settings.value("TeleAI").toObject());
     cancel();input=input.trimmed();
     if(input.isEmpty()){emit failed(id,"请输入单词或文本。");return;}
     if(input.toUtf8().size()>500){emit failed(id,"单次查询最多 500 个 UTF-8 字节，请缩短输入。");return;}
@@ -359,9 +364,10 @@ void OnlineService::deepSeek(const JobPtr &job,int attempt,QString previous){
         if(!previous.trimmed().isEmpty()&&previous.size()<=64000)job->messages.append(QJsonObject{{"role","assistant"},{"content",previous}});
         job->messages.append(QJsonObject{{"role","user"},{"content","Your previous response was not a complete valid JSON object. Return the corrected COMPLETE dictionary JSON for the original query. Use the FLAT senses array from the system schema. Put forms, derived, origin and summary at the ROOT. Keep 2 senses and 1 example per sense. No Markdown fences or commentary. If the previous response was blank, regenerate it. Preserve accurate inflections and Chinese translations."}});
     }
-    const QJsonObject payload{{"model",text(options,"Model")},{"messages",job->messages},
+    QJsonObject payload{{"model",text(options,"Model")},{"messages",job->messages},
         {"response_format",QJsonObject{{"type","json_object"}}},{"thinking",QJsonObject{{"type","disabled"}}},
         {"max_tokens",value(options,"MaxTokens").toInt(8192)},{"stream",false}};
+    if(job->settings.value("AIProvider").toString()=="TeleAI"){payload.remove("thinking");payload.remove("response_format");}
     request(job,QUrl(text(options,"Endpoint")),QJsonDocument(payload).toJson(QJsonDocument::Compact),
         {{"Content-Type","application/json"},{"Authorization","Bearer "+text(options,"ApiKey").trimmed().toUtf8()}},300000,
         [this,job,attempt](int status,QByteArray body,QString err){

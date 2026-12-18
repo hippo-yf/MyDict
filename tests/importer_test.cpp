@@ -39,6 +39,15 @@ private slots:
         QVERIFY(db.isFavorite("go","en|zh-CN"));QVERIFY(db.isFavorite("home","en|zh-CN"));
         QCOMPARE(db.page({},true,0).total,2);QVERIFY(!db.canNavigate(-1));
     }
+    void skipExistingDoesNotFavoriteOnlineEntry(){
+        QTemporaryDir temp;const auto path=temp.filePath("words.txt");write(path,"1, go [go] test\n");
+        Database db(temp.filePath("words.sqlite"),"import-test");db.initialize();
+        auto cached=entry("go");cached["LookupSource"]="Online";cached["TranslationProvider"]="Online";db.store(cached,false);
+        auto settings=defaultSettings();settings["AIProvider"]="TeleAI";settings["TeleAI"]=QJsonObject{{"ApiKey","unused"}};
+        ImportOptions options;options.input=path;options.skipExisting=true;options.cacheOnly=true;
+        QCOMPARE(importWordbook(db,settings,options),0);QVERIFY(!db.isFavorite("go","en|zh-CN"));
+        QCOMPARE(db.page({},false,0).total,1);
+    }
     void appLockProtectsRunningWindow(){
         QTemporaryDir temp;const auto path=temp.filePath("words.txt");write(path,"1, go [go] test\n");
         Database db(temp.filePath("words.sqlite"),"import-test");db.initialize();
@@ -51,7 +60,12 @@ private slots:
         Database db(temp.filePath("words.sqlite"),"import-test");
         auto settings=defaultSettings();auto ds=settings.value("DeepSeek").toObject();ds["ApiKey"]="invalid key with whitespace";settings["DeepSeek"]=ds;
         ImportOptions options;options.input=path;options.concurrency=3;options.delayMs=30000;
+        write(path,QStringLiteral("1, all saints’ day\n2, go home\n3, rock & roll\n").toUtf8());
+        QCOMPARE(readImportWords(path),QStringList({"all saints' day","go home","rock & roll"}));
+        options.failedPath=temp.filePath("failed.txt");
         QElapsedTimer elapsed;elapsed.start();QCOMPARE(importWordbook(db,settings,options),1);
+        QFile failed(options.failedPath);QVERIFY(failed.open(QIODevice::ReadOnly));
+        QCOMPARE(failed.readAll(),QByteArray("all saints' day\n"));
         QVERIFY(elapsed.elapsed()<2000);QCOMPARE(db.page({},false,0).total,0);
     }
     void invalidOptionsAndEmptyInput(){

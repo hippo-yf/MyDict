@@ -1,4 +1,5 @@
 #include "services.h"
+#include "core.h"
 #include <QtTest>
 #include <QBuffer>
 #include <QJsonArray>
@@ -7,6 +8,7 @@
 #include <QNetworkReply>
 #include <QSignalSpy>
 #include <QTimer>
+#include <QFile>
 #include <cstring>
 #include <stdexcept>
 
@@ -68,6 +70,8 @@ protected:
 class ServiceTests: public QObject {
     Q_OBJECT
 private slots:
+    void liveTeleAiLookup();
+    void teleAiLookup();
     void flatBilingualEntry();
     void markdownAndChinese();
     void invalidSegmentsDropFormatting();
@@ -160,6 +164,30 @@ void ServiceTests::cancelAndNewRequestDiscardOld(){
         service.lookup(11,"old",options(),true);service.lookup(12,"new",options(),true);QTRY_COMPARE(ready.count(),1);QTest::qWait(130);
         QCOMPARE(ready.count(),1);QCOMPARE(ready.at(0).at(0).toULongLong(),qulonglong(12));QCOMPARE(failed.count(),0);
     }
+void ServiceTests::teleAiLookup(){
+    Manager manager;OnlineService service;service.setNetworkAccessManagerForTests(&manager);
+    QSignalSpy ready(&service,&OnlineService::ready);auto settings=options();
+    settings.insert("AIProvider","TeleAI");auto ai=settings.value("DeepSeek").toObject();
+    ai.insert("Endpoint","https://api-maas.teleai.com.cn/v1/chat/completions");ai.insert("Model","xing4.1-preview");ai.insert("ApiKey","teleai-test-key");settings.insert("TeleAI",ai);
+    service.lookup(21,"go",settings,true);QTRY_COMPARE(ready.count(),1);
+    QCOMPARE(manager.requests.first().url().host(),QString("api-maas.teleai.com.cn"));
+    QCOMPARE(manager.requests.first().rawHeader("Authorization"),QByteArray("Bearer teleai-test-key"));
+    auto payload=QJsonDocument::fromJson(manager.sent.first()).object();QCOMPARE(payload.value("model").toString(),QString("xing4.1-preview"));QVERIFY(!payload.contains("thinking"));
+    auto result=ready.at(0).at(1).toJsonObject();QCOMPARE(result.value("LookupSource").toString(),QString("DeepSeek"));QCOMPARE(result.value("TranslationProvider").toString(),QString("DeepSeek"));QVERIFY(sourceKey(result).startsWith("DeepSeek|"));
+    QCOMPARE(result.value("LookupModel").toString(),QString("xing4.1-preview"));
+}
+void ServiceTests::liveTeleAiLookup(){
+    const auto path=qEnvironmentVariable("MYDICT_TELEAI_LIVE_SETTINGS");if(path.isEmpty())QSKIP("Optional live API check");
+    QFile file(path);QVERIFY(file.open(QIODevice::ReadOnly));auto settings=QJsonDocument::fromJson(file.readAll()).object();file.close();
+    QVERIFY(!settings.value("TeleAI").toObject().value("ApiKey").toString().trimmed().isEmpty());settings.insert("AIProvider","TeleAI");
+    OnlineService service;QSignalSpy ready(&service,&OnlineService::ready),failed(&service,&OnlineService::failed);
+    service.lookup(90,"resilience",settings,true);
+    QTRY_VERIFY_WITH_TIMEOUT(ready.count()+failed.count()>0,180000);
+    if(!failed.isEmpty()){QFAIL(qPrintable(failed.first().at(1).toString()));}
+    const auto entry=ready.first().at(1).toJsonObject();QCOMPARE(entry.value("LookupSource").toString(),QString("DeepSeek"));
+    QVERIFY(!entry.value("Summary").toString().isEmpty());QVERIFY(!entry.value("Record").toObject().value("Meanings").toArray().isEmpty());
+    qInfo()<<"Live lookup parsed successfully; model:"<<entry.value("LookupModel").toString()<<"meanings:"<<entry.value("Record").toObject().value("Meanings").toArray().size();
+}
 void ServiceTests::validationNeverSends(){
         Manager manager;OnlineService service;service.setNetworkAccessManagerForTests(&manager);QSignalSpy failed(&service,&OnlineService::failed);
         auto o=options();auto ds=o.value("DeepSeek").toObject();ds["Endpoint"]="http://api.deepseek.com/chat/completions";o["DeepSeek"]=ds;

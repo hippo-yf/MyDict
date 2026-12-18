@@ -28,6 +28,10 @@ int main(int argc,char **argv) {
     p.addOption({"daily-word",QStringLiteral("生成或读取今日词汇（使用已配置 DeepSeek）")});
     p.addOption({"check",QStringLiteral("检查数据库并显示词条数")});
     p.addOption({"sync",QStringLiteral("手动同步 Qt SQLite 快照")});
+    p.addOption({"ai-provider",QStringLiteral("本次导入使用 DeepSeek 或 TeleAI，不修改设置"),"provider"});
+    p.addOption({"skip-existing",QStringLiteral("跳过所有已有来源的词汇，不修改收藏状态")});
+    p.addOption({"cache-only",QStringLiteral("新增词汇只写缓存，不自动收藏")});
+    p.addOption({"failed-file",QStringLiteral("逐行保存最终失败的单词和短语"),"file"});
     p.process(app);
     try {
         QString dir=p.value("data-dir");
@@ -44,6 +48,13 @@ int main(int argc,char **argv) {
             auto integer=[&](const char* key){bool ok=false;const int v=p.value(key).toInt(&ok);if(!ok)throw std::runtime_error("参数必须为整数。");return v;};
             MyDict::ImportOptions o; o.input=p.value("import-wordbook");o.concurrency=integer("concurrency");o.limit=integer("limit");
             o.delayMs=integer("delay-ms");o.retries=integer("retries");o.forceRefresh=p.isSet("force-refresh");o.dryRun=p.isSet("dry-run");
+            o.skipExisting=p.isSet("skip-existing");o.cacheOnly=p.isSet("cache-only");
+            o.failedPath=p.value("failed-file");
+            if(p.isSet("ai-provider")) {
+                const auto provider=p.value("ai-provider");
+                if(provider!="DeepSeek" && provider!="TeleAI")throw std::runtime_error("Invalid AI provider");
+                settings.data.insert("AIProvider",provider);
+            }
             return MyDict::importWordbook(db,settings.data,o);
         }
         db.initialize();

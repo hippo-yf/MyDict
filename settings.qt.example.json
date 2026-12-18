@@ -112,5 +112,16 @@
       "[A-Za-z]+(?:['’-][A-Za-z]+)*(?:[ \\t]+[A-Za-z]+(?:['’-][A-Za-z]+)*){1,7}"
     ],
     "Patterns_说明": "多个正则表达式，任一完整匹配即查询；查询整段复制文本，最多 500 字节。"
+  },
+  "AIProvider": "DeepSeek",
+  "AIProvider_说明": "AI 查词服务：DeepSeek（默认）或 TeleAI（天翼 AI）。",
+  "TeleAI": {
+    "ApiKey": "",
+    "ApiKey_说明": "天翼 AI 独立密钥。",
+    "Endpoint": "https://api-maas.teleai.com.cn/v1/chat/completions",
+    "Model": "xing4.1-preview",
+    "Model_说明": "填写天翼控制台对应的模型 ID。",
+    "TimeoutSeconds": 90,
+    "MaxTokens": 8192
   }
 }

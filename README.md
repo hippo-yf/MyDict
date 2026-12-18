@@ -6,6 +6,8 @@
 
 ## 下载与运行
 
+AI 查词默认使用 DeepSeek。使用电信天翼 AI 时，在 `settings.json` 中将 `AIProvider` 改为 `TeleAI`，填写独立的 `TeleAI.ApiKey`；默认模型为 `xing4.1-preview`。所有大模型查询结果统一记录为 `DeepSeek`，同时保存实际接口地址和模型。该选项仅控制 AI 查词，每日文章仍使用原 DeepSeek 配置。
+
 [Qt 1.9.0 发布页](https://github.com/hippo-yf/MyDict/releases/tag/qt-v1.9.0) 提供 Windows x64、Linux x64 和 macOS arm64 / x64 程序包。发布说明见 [1.9.0 更新记录](docs/RELEASE-1.9.0.md)。
 
 本地开发运行目录为 `bin/`：

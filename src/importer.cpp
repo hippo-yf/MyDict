@@ -21,11 +21,11 @@ QStringList readImportWords(const QString &path) {
     QFile f(path); if(!f.open(QIODevice::ReadOnly|QIODevice::Text)) throw std::runtime_error("无法打开单词本输入文件。");
     QStringList words; QSet<QString> seen;
     const QRegularExpression numbered(QStringLiteral("^\\s*\\d+\\s*[,，.、]\\s*([^\\[\\t]+?)(?:\\s*\\[|\\t|$)"));
-    const QRegularExpression valid(QStringLiteral("^[A-Za-z]+(?:[-' ][A-Za-z]+)*$"));
+    const QRegularExpression valid(QStringLiteral("^(?=.*[A-Za-z])[A-Za-z0-9 '&.,/()?!-]+$"));
     while(!f.atEnd()) {
         QString line=QString::fromUtf8(f.readLine()).trimmed(); if(line.startsWith(QChar(0xfeff))) line.remove(0,1);
         const auto m=numbered.match(line); if(!m.hasMatch()) continue;
-        const QString word=m.captured(1).trimmed(), key=normalizeWord(word);
+        const QString word=m.captured(1).simplified().replace(QChar(0x2019),QChar(39)), key=normalizeWord(word);
         if(valid.match(word).hasMatch() && !seen.contains(key)) { words.append(word); seen.insert(key); }
     }
     if(words.isEmpty()) throw std::runtime_error("未找到编号词条。示例：1, word [音标] 英译中");
@@ -42,11 +42,21 @@ int importWordbook(Database db,QJsonObject settings,const ImportOptions &options
     QLockFile appLock(QDir(QFileInfo(db.path()).absolutePath()).filePath("app.lock")); appLock.setStaleLockTime(0);
     if(!appLock.tryLock(0)) throw std::runtime_error("请先关闭正在使用该词库的拾词窗口或其他导入进程。");
     db.initialize();
-    const auto ds=settings.value("DeepSeek").toObject();
+    const auto ds=settings.value(settings.value("AIProvider").toString()=="TeleAI" ? "TeleAI" : "DeepSeek").toObject();
     if(ds.value("ApiKey").toString().trimmed().isEmpty()) throw std::runtime_error("请先在 settings.json 的 DeepSeek.ApiKey 填写密钥。");
     QEventLoop loop; QElapsedTimer clock; clock.start(); qint64 nextStart=0;
     int next=0,active=0,complete=0,errors=0,reused=0,consecutive=0;
     bool stopped=false; QString stopReason;
+    QFile failures(options.failedPath);
+    if(!options.failedPath.isEmpty() && !failures.open(QIODevice::WriteOnly|QIODevice::NewOnly))
+        throw std::runtime_error("Cannot create failure list. Choose a new file path.");
+    auto recordFailure=[&](const QString &word) {
+        if(!failures.isOpen()) return;
+        const auto line=word.toUtf8()+'\n';
+        if(failures.write(line)!=line.size() || !failures.flush()) {
+            stopped=true; stopReason=failures.errorString();
+        }
+    };
     QObject scope;
     struct Task { OnlineService *service=nullptr; QString word; int attempt=0; quint64 id=0;
         QPointer<QTimer> timer;bool finished=false; };
@@ -75,14 +85,19 @@ int importWordbook(Database db,QJsonObject settings,const ImportOptions &options
     pump=[&] {
         try { while(!stopped && next<words.size() && active<options.concurrency) {
             const auto word=words[next++];
+            if(options.skipExisting && !db.find(word,detectPair(word)).isEmpty()) {
+                ++reused; ++complete;
+                qInfo().noquote()<<QStringLiteral("[%1/%2] %3 | 跳过已有词汇").arg(complete).arg(words.size()).arg(word);
+                continue;
+            }
             if(!options.forceRefresh) {
                 const auto entry=db.findDeepSeek(word,detectPair(word));
                 if(!entry.isEmpty()) { db.saveFavorite(entry); ++reused; ++complete; qInfo().noquote()<<QStringLiteral("[%1/%2] %3 | 复用缓存").arg(complete).arg(words.size()).arg(word); continue; }
             }
             auto task=QSharedPointer<Task>::create(); task->word=word; task->service=new OnlineService(&scope); tasks.append(task); ++active;
             QObject::connect(task->service,&OnlineService::ready,&scope,[&,task](quint64,QJsonObject entry) {
-                try { db.saveFavorite(entry); consecutive=0; }
-                catch(const std::exception &e) { stopped=true; stopReason=QString::fromUtf8(e.what()); ++errors; }
+                try { if(options.cacheOnly) db.store(entry,false); else db.saveFavorite(entry); consecutive=0; }
+                catch(const std::exception &e) { stopped=true; stopReason=QString::fromUtf8(e.what()); ++errors; recordFailure(task->word); }
                 done(task);
                 if(stopped)stopWaiting();
             });
@@ -91,6 +106,7 @@ int importWordbook(Database db,QJsonObject settings,const ImportOptions &options
                 const bool retryable=message.contains("429")||QRegularExpression("HTTP 5[0-9]{2}").match(message).hasMatch()||message.contains(QStringLiteral("超时"))||message.contains(QStringLiteral("网络"));
                 if(!stopped && !fatal && retryable && task->attempt<options.retries) { ++task->attempt; start(task,qMin(30000,2000*task->attempt)); return; }
                 ++errors; ++consecutive;
+                recordFailure(task->word);
                 try { db.recordImportError(task->word,message); }
                 catch(const std::exception &e) { stopped=true; stopReason=QString::fromUtf8(e.what()); }
                 qWarning().noquote()<<task->word+": "+message;

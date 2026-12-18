@@ -657,7 +657,7 @@ void MainWindow::reloadConfig() {
     if(QFile::exists(themePath)&&!configWatcher->files().contains(themePath))configWatcher->addPath(themePath);
     QFile theme(QFile::exists(themePath)?themePath:QString(":/styles.qss"));
     const bool themeChanged=theme.open(QIODevice::ReadOnly)&&theme.readAll()!=appliedTheme;
-    auto sourceSettings=[](QJsonObject data){QJsonObject result;for(auto key:{"Provider","LibreUrl","ApiKey","username"})result.insert(key,data.value(key));QJsonObject ai;for(auto key:{"Enabled","ApiKey","Endpoint","Model","TimeoutSeconds","MaxTokens"})ai.insert(key,data.value("DeepSeek").toObject().value(key));result.insert("DeepSeek",ai);return result;};
+    auto sourceSettings=[](QJsonObject data){QJsonObject result;for(auto key:{"Provider","LibreUrl","ApiKey","username","AIProvider","TeleAI"})result.insert(key,data.value(key));QJsonObject ai;for(auto key:{"Enabled","ApiKey","Endpoint","Model","TimeoutSeconds","MaxTokens"})ai.insert(key,data.value("DeepSeek").toObject().value(key));result.insert("DeepSeek",ai);return result;};
     const auto oldSource=sourceSettings(settings.data);const bool oldAi=useDeepSeek();
     try {
         if(!settings.reload()&&!themeChanged)return;
@@ -714,9 +714,9 @@ void MainWindow::changeIdentity(){
 }
 bool MainWindow::useDeepSeek() const {return settings.data.value("DeepSeek").toObject().value("Enabled").toBool(false);}
 void MainWindow::updateDeepSeek(){
-    const bool ai=useDeepSeek();const auto source=ai?QStringLiteral("DeepSeek"):QStringLiteral("在线词典");
+    const bool ai=useDeepSeek();const auto provider=settings.data.value("AIProvider").toString("DeepSeek");const auto source=ai?provider:QStringLiteral("在线词典");
     deepSeek->setIcon(vectorIcon(ai?"whale":"online",ai?QColor("#4D6BFE"):QColor(Qt::white)));
-    deepSeek->setProperty("lookupSource",ai?"DeepSeek":"Online");
+    deepSeek->setProperty("lookupSource",ai?provider:QStringLiteral("Online"));
     deepSeek->setAccessibleName(QStringLiteral("查询与显示来源：%1；点击切换为%2").arg(source,ai?QStringLiteral("在线词典"):QStringLiteral("DeepSeek")));
     query->setAccessibleName(QStringLiteral("使用%1查询并更新释义").arg(source));
 }
