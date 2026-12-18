@@ -1,0 +1,26 @@
+[
+  {
+    "category": "CET4",
+    "count": 3739,
+    "url": "https://raw.githubusercontent.com/kajweb/dict/master/book/1521164635506_CET4_2.zip",
+    "sha256": "ca6661bcaac6330f64054283974b199b378950b755f57c7573e4a06541b07b82"
+  },
+  {
+    "category": "CET6",
+    "count": 2078,
+    "url": "https://raw.githubusercontent.com/kajweb/dict/master/book/1524052554766_CET6_2.zip",
+    "sha256": "fe12c5a331510e86da4a187a829d9d72e2785588e60ce45d830f349c30fc3866"
+  },
+  {
+    "category": "TOEFL",
+    "count": 9213,
+    "url": "https://raw.githubusercontent.com/kajweb/dict/master/book/1521164640451_TOEFL_2.zip",
+    "sha256": "9c2a8951561d0572cbd3e7b4c9deeb20924290842aa255cd66a583ee69419542"
+  },
+  {
+    "category": "IELTS",
+    "count": 3427,
+    "url": "https://raw.githubusercontent.com/kajweb/dict/master/book/1521164624473_IELTSluan_2.zip",
+    "sha256": "70d86af65729738a2b8ec55403ce4560f3186aabaf7a02e2238d61fdcb646d32"
+  }
+]
